@@ -21,5 +21,7 @@
 
   <ItemGroup Condition="'$(CodeWalkerPublish)' == 'true' and '$(MSBuildProjectName)' == 'CodeWalker'">
     <Content Include="$(MSBuildThisFileDirectory)CodeWalker.NVTT\bin\Release\*.dll" Link="%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <!-- For personal builds: see CodeWalker.DLSS\README.md for the NVIDIA licence conditions before sharing these. -->
+    <Content Include="$(MSBuildThisFileDirectory)CodeWalker.DLSS\bin\Release\*.dll;$(MSBuildThisFileDirectory)CodeWalker.DLSS\bin\Release\*.txt" Link="%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
 </Project>

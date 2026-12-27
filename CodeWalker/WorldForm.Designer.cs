@@ -147,6 +147,8 @@ namespace CodeWalker
             this.TimedEntitiesCheckBox = new System.Windows.Forms.CheckBox();
             this.FieldOfViewTrackBar = new System.Windows.Forms.TrackBar();
             this.OptionsRenderTabPage = new System.Windows.Forms.TabPage();
+            this.DlssComboBox = new System.Windows.Forms.ComboBox();
+            this.DlssLabel = new System.Windows.Forms.Label();
             this.FarClipUpDown = new System.Windows.Forms.NumericUpDown();
             this.label32 = new System.Windows.Forms.Label();
             this.NearClipUpDown = new System.Windows.Forms.NumericUpDown();
@@ -1822,6 +1824,8 @@ namespace CodeWalker
             // 
             // OptionsRenderTabPage
             // 
+            this.OptionsRenderTabPage.Controls.Add(this.DlssComboBox);
+            this.OptionsRenderTabPage.Controls.Add(this.DlssLabel);
             this.OptionsRenderTabPage.Controls.Add(this.FarClipUpDown);
             this.OptionsRenderTabPage.Controls.Add(this.label32);
             this.OptionsRenderTabPage.Controls.Add(this.NearClipUpDown);
@@ -1845,6 +1849,31 @@ namespace CodeWalker
             this.OptionsRenderTabPage.TabIndex = 3;
             this.OptionsRenderTabPage.Text = "Render";
             this.OptionsRenderTabPage.UseVisualStyleBackColor = true;
+            // 
+            // DlssComboBox
+            // 
+            this.DlssComboBox.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+            this.DlssComboBox.FormattingEnabled = true;
+            this.DlssComboBox.Items.AddRange(new object[] {
+            "Off",
+            "Quality",
+            "Balanced",
+            "Performance"});
+            this.DlssComboBox.Location = new System.Drawing.Point(80, 372);
+            this.DlssComboBox.Name = "DlssComboBox";
+            this.DlssComboBox.Size = new System.Drawing.Size(114, 21);
+            this.DlssComboBox.TabIndex = 63;
+            this.DlssComboBox.SelectedIndexChanged += new System.EventHandler(this.DlssComboBox_SelectedIndexChanged);
+            this.DlssComboBox.KeyPress += new System.Windows.Forms.KeyPressEventHandler(this.DlssComboBox_KeyPress);
+            // 
+            // DlssLabel
+            // 
+            this.DlssLabel.AutoSize = true;
+            this.DlssLabel.Location = new System.Drawing.Point(4, 375);
+            this.DlssLabel.Name = "DlssLabel";
+            this.DlssLabel.Size = new System.Drawing.Size(37, 13);
+            this.DlssLabel.TabIndex = 62;
+            this.DlssLabel.Text = "DLSS:";
             // 
             // FarClipUpDown
             // 
@@ -4053,6 +4082,8 @@ namespace CodeWalker
         private System.Windows.Forms.CheckBox HDTexturesCheckBox;
         private System.Windows.Forms.CheckBox RenderParticlesCheckBox;
         private System.Windows.Forms.CheckBox RenderFogCheckBox;
+        private System.Windows.Forms.ComboBox DlssComboBox;
+        private System.Windows.Forms.Label DlssLabel;
         private System.Windows.Forms.NumericUpDown FarClipUpDown;
         private System.Windows.Forms.Label label32;
         private System.Windows.Forms.NumericUpDown NearClipUpDown;

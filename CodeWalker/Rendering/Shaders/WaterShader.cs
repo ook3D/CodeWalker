@@ -449,7 +449,7 @@ namespace CodeWalker.Rendering
             VSGeomVars.SetVSCBuffer(context, 3);
 
             context.VertexShader.SetSampler(0, texsamplerflow);
-            context.PixelShader.SetSampler(0, AnisotropicFilter ? texsampleranis : texsampler);
+            context.PixelShader.SetSampler(0, SceneSampler(AnisotropicFilter ? texsampleranis : texsampler));
             if (usediff && texture != null)
             {
                 texture.SetPSResource(context, 0);
@@ -504,7 +504,7 @@ namespace CodeWalker.Rendering
             VSGeomVars.SetVSCBuffer(context, 3);
 
             context.VertexShader.SetSampler(0, texsamplerflow);
-            context.PixelShader.SetSampler(0, AnisotropicFilter ? texsampleranis : texsampler);
+            context.PixelShader.SetSampler(0, SceneSampler(AnisotropicFilter ? texsampleranis : texsampler));
 
             quad.Render(context);
         }

@@ -186,13 +186,14 @@ namespace CodeWalker.Rendering
         RawViewportF[] vpOld = new RawViewportF[15];
 
         DeferredScene? DefScene;
+        GpuTexture? Upscaled;
         bool UsePrimary = true;
 
         ShaderResourceView? SceneColourSRV
         {
             get
             {
-                var srv = DefScene?.SceneColour?.SRV;
+                var srv = (Upscaled ?? DefScene?.SceneColour)?.SRV;
                 if (UsePrimary || (srv == null))
                 {
                     srv = Primary?.SRV;
@@ -462,7 +463,7 @@ namespace CodeWalker.Rendering
             context.Rasterizer.SetViewport(Viewport);
         }
 
-        public void Render(DXManager dxman, float elapsed, DeferredScene? defScene)
+        public void Render(DXManager dxman, float elapsed, DeferredScene? defScene, GpuTexture? upscaled = null)
         {
             if (Primary == null || Reduction0 == null || Reduction1 == null || 
                 LumBlendResult == null || Bloom0 == null || Bloom1 == null || Bloom == null)
@@ -470,7 +471,8 @@ namespace CodeWalker.Rendering
                 
             ElapsedTime = elapsed;
             DefScene = defScene;
-            UsePrimary = ((defScene?.SSAASampleCount ?? 2) > 1) || (defScene?.SceneColour == null);
+            Upscaled = upscaled;
+            UsePrimary = (upscaled == null) && (((defScene?.SSAASampleCount ?? 2) > 1) || (defScene?.SceneColour == null));
 
             var context = dxman.context ?? throw new InvalidOperationException("Graphics context is not initialized.");
 
@@ -625,7 +627,7 @@ namespace CodeWalker.Rendering
 
             var srv = SceneColourSRV;
 
-            var depth = DefScene?.SceneColour?.DepthSRV ?? Primary?.DepthSRV;
+            var depth = (Upscaled ?? DefScene?.SceneColour)?.DepthSRV ?? Primary?.DepthSRV;
             context.PixelShader.SetShaderResources(0, srv, LumBlendResult.SRV, EnableBloom ? Bloom?.SRV : null, depth);
             var dof = DepthOfField;
             bool useDof = dof?.IsValid == true && depth != null;

@@ -79,6 +79,9 @@ public class Camera(float smoothness, float sensitivity, float fov)
             lock (syncRoot) AuthoredPose = null;
         }
 
+        /// <summary>A copy for rendering with. It shares the frustum.</summary>
+        public Camera Clone() => (Camera)MemberwiseClone();
+
         public void Update(float elapsed)
         {
             lock (syncRoot)

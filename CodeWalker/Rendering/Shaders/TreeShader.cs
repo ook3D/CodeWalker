@@ -299,7 +299,7 @@ namespace CodeWalker.Rendering
             if (diffuse is { Texture2D: not null, ShaderResourceView: not null })
             {
                 PSGeomVars.Vars.EnableTexture = 1;
-                context.PixelShader.SetSampler(0, texsampler);
+                context.PixelShader.SetSampler(0, SceneSampler(texsampler));
                 diffuse.SetPSResource(context, 0);
             }
 

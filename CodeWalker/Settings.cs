@@ -337,6 +337,12 @@ public sealed partial class Settings
         set => SettingsManager.SetBool(nameof(AnisotropicFiltering), value);
     }
 
+    public string DLSS
+    {
+        get => SettingsManager.GetString(nameof(DLSS), "Off");
+        set => SettingsManager.SetString(nameof(DLSS), value);
+    }
+
     public bool HDR
     {
         get => SettingsManager.GetBool(nameof(HDR), true);

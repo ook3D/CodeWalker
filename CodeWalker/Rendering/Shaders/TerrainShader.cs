@@ -588,7 +588,7 @@ namespace CodeWalker.Rendering
 
 
             context.VertexShader.SetSampler(0, texsamplertnt);
-            context.PixelShader.SetSampler(0, AnisotropicFilter ? texsampleranis : texsampler);
+            context.PixelShader.SetSampler(0, SceneSampler(AnisotropicFilter ? texsampleranis : texsampler));
 
             if (usediff0 && texture0 != null) texture0.SetPSResource(context, 0);
             if (usediff1 && texture1 != null) texture1.SetPSResource(context, 2);

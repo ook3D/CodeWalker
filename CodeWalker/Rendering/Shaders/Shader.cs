@@ -15,6 +15,9 @@ namespace CodeWalker.Rendering
 {
     public abstract class Shader
     {
+        public MipBiasSamplers? MipBias; //set while the scene is being upscaled
+
+        protected SamplerState SceneSampler(SamplerState sampler) => MipBias?.Get(sampler) ?? sampler;
 
         public abstract void SetShader(DeviceContext context);
         public abstract bool SetInputLayout(DeviceContext context, VertexType type);

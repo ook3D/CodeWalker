@@ -117,6 +117,10 @@ namespace CodeWalker.Rendering
 
         public int MSAASampleCount = 4;
 
+        //set when the scene is to be upscaled to the back buffer size. The upscaler does the antialiasing then
+        public Size2? RenderSize { get; private set; }
+        private int SampleCount => RenderSize.HasValue ? 1 : MSAASampleCount;
+
 
 
 
@@ -296,6 +300,14 @@ namespace CodeWalker.Rendering
             }
         }
 
+        public void SetRenderSize(DXManager dxman, Size2? size)
+        {
+            if (size != RenderSize)
+            {
+                RenderSize = size;
+                OnWindowResize(dxman);
+            }
+        }
         public void OnWindowResize(DXManager dxman)
         {
             DisposeBuffers();
@@ -305,8 +317,8 @@ namespace CodeWalker.Rendering
 
 
             var backbuffer = dxman.backbuffer ?? throw new InvalidOperationException("Back buffer is not initialized.");
-            int uw = Width = backbuffer.Description.Width * SSAASampleCount;
-            int uh = Height = backbuffer.Description.Height * SSAASampleCount;
+            int uw = Width = RenderSize?.Width ?? (backbuffer.Description.Width * SSAASampleCount);
+            int uh = Height = RenderSize?.Height ?? (backbuffer.Description.Height * SSAASampleCount);
             Viewport = new ViewportF();
             Viewport.Width = (float)uw;
             Viewport.Height = (float)uh;
@@ -316,10 +328,11 @@ namespace CodeWalker.Rendering
             Viewport.Y = 0.0f;
 
 
-            GBuffers = new GpuMultiTexture(device, uw, uh, 4, Format.R8G8B8A8_UNorm, true, Format.D32_Float_S8X24_UInt, MSAASampleCount);
+            GBuffers = new GpuMultiTexture(device, uw, uh, 4, Format.R8G8B8A8_UNorm, true, Format.D32_Float_S8X24_UInt, SampleCount);
             WindowSizeVramUsage += GBuffers.VramUsage;
 
-            SceneColour = new GpuTexture(device, uw, uh, Format.R32G32B32A32_Float, 1, 0, true, Format.D32_Float);
+            Format f = RenderSize.HasValue ? Format.R16G16B16A16_Float : Format.R32G32B32A32_Float;
+            SceneColour = new GpuTexture(device, uw, uh, f, 1, 0, true, Format.D32_Float);
             WindowSizeVramUsage += SceneColour.VramUsage;
         }
         public void DisposeBuffers()
@@ -370,7 +383,7 @@ namespace CodeWalker.Rendering
             //discard pixels where scene depth is 0, since nothing was rendered there
             //blend mode: overwrite
 
-            var ps = (MSAASampleCount > 1) ? DirLightMSPS : DirLightPS;
+            var ps = (SampleCount > 1) ? DirLightMSPS : DirLightPS;
 
             context.VertexShader.Set(DirLightVS);
             context.PixelShader.Set(ps);
@@ -395,8 +408,8 @@ namespace CodeWalker.Rendering
             LightPSVars.Vars.RenderSamplerCoord = 0;
             LightPSVars.Vars.LightType = 0;
             LightPSVars.Vars.IsLOD = 0;
-            LightPSVars.Vars.SampleCount = (uint)MSAASampleCount;
-            LightPSVars.Vars.SampleMult = 1.0f / MSAASampleCount;
+            LightPSVars.Vars.SampleCount = (uint)SampleCount;
+            LightPSVars.Vars.SampleMult = 1.0f / SampleCount;
             LightPSVars.Update(context);
             LightPSVars.SetPSCBuffer(context, 0);
 
@@ -425,7 +438,7 @@ namespace CodeWalker.Rendering
             //instanced rendering of all other lights, using appropriate shapes
             //blend mode: additive
 
-            var ps = (MSAASampleCount > 1) ? LodLightMSPS : LodLightPS;
+            var ps = (SampleCount > 1) ? LodLightMSPS : LodLightPS;
 
             context.VertexShader.Set(LodLightVS);
             context.PixelShader.Set(ps);
@@ -445,8 +458,8 @@ namespace CodeWalker.Rendering
             LightPSVars.Vars.RenderSamplerCoord = 0;
             LightPSVars.Vars.LightType = 0;
             LightPSVars.Vars.IsLOD = 0;
-            LightPSVars.Vars.SampleCount = (uint)MSAASampleCount;
-            LightPSVars.Vars.SampleMult = 1.0f / MSAASampleCount;
+            LightPSVars.Vars.SampleCount = (uint)SampleCount;
+            LightPSVars.Vars.SampleMult = 1.0f / SampleCount;
 
             context.PixelShader.SetShaderResources(0, GBuffers.DepthSRV);
             context.PixelShader.SetShaderResources(2, GBuffers.SRVs);
@@ -508,7 +521,7 @@ namespace CodeWalker.Rendering
             //blend mode: additive
 
 
-            var ps = (MSAASampleCount > 1) ? LightMSPS : LightPS;
+            var ps = (SampleCount > 1) ? LightMSPS : LightPS;
 
             context.VertexShader.Set(LightVS);
             context.PixelShader.Set(ps);
@@ -530,8 +543,8 @@ namespace CodeWalker.Rendering
             LightPSVars.Vars.RenderSamplerCoord = 0;
             LightPSVars.Vars.LightType = 0;
             LightPSVars.Vars.IsLOD = 0;
-            LightPSVars.Vars.SampleCount = (uint)MSAASampleCount;
-            LightPSVars.Vars.SampleMult = 1.0f / MSAASampleCount;
+            LightPSVars.Vars.SampleCount = (uint)SampleCount;
+            LightPSVars.Vars.SampleMult = 1.0f / SampleCount;
             LightPSVars.Update(context);
             LightPSVars.SetPSCBuffer(context, 0);
 

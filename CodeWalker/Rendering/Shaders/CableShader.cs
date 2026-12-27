@@ -289,7 +289,7 @@ namespace CodeWalker.Rendering
 
 
             //context.VertexShader.SetSampler(0, texsampler);
-            context.PixelShader.SetSampler(0, texsampler);
+            context.PixelShader.SetSampler(0, SceneSampler(texsampler));
             //context.PixelShader.SetSampler(1, texsamplerc);
             if (usediff && texture != null)
             {

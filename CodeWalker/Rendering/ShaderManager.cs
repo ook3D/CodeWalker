@@ -77,6 +77,12 @@ namespace CodeWalker.Rendering
         public bool deferred = Settings.Default.Deferred;
         public bool hdr = Settings.Default.HDR;
         public float hdrLumBlendSpeed = 2.0f;
+        private DlssUpscaler? upscaler;
+        private readonly MipBiasSamplers mipBiasSamplers;
+        private volatile bool upscalerReset;
+        public volatile DlssMode DlssMode; //takes effect from the next frame, as only the render thread may use the upscaler
+        public event Action? DlssFailed; //raised on the render thread if this system can't run it. The mode is Off again then
+        public bool Upscaling { get; private set; } //whether this frame's scene is being rendered for the upscaler
         // When set, overrides the HDR Primary clear colour (the scene backdrop). The particle preview uses a
         // near-black backdrop so the fire reads sharp/high-contrast under HDR instead of washing over a bright sky.
         public Color4? HdrClearColour = null;
@@ -148,6 +154,7 @@ namespace CodeWalker.Rendering
             Device = device;
             DXMan = dxman;
             entityAmbient = new GpuVarsBuffer<Vector4>(device);
+            mipBiasSamplers = new MipBiasSamplers(device);
 
             //HDR = new PostProcessor(dxman);
             Basic = new BasicShader(device);
@@ -167,6 +174,11 @@ namespace CodeWalker.Rendering
             Widgets = new WidgetShader(device);
             Outline = new OutlineShader(device);
             Particles = new ParticleShader(device);
+
+            foreach (var shader in new Shader[] { Basic, Cable, Water, Terrain, Trees, TreesLod, GrassFur })
+            {
+                shader.MipBias = mipBiasSamplers;
+            }
 
 
             RasterizerStateDescription rsd = new RasterizerStateDescription()
@@ -310,6 +322,9 @@ namespace CodeWalker.Rendering
         {
             if (disposed) return;
             disposed = true;
+            upscaler?.Dispose();
+            upscaler = null;
+            mipBiasSamplers.Dispose();
             entityAmbient.Dispose();
 
             dsEnabled.Dispose();
@@ -385,6 +400,76 @@ namespace CodeWalker.Rendering
             GlobalLights.InteriorAmbientDown = lights.InteriorAmbientDown;
         }
 
+        private void ApplyDlssMode()
+        {
+            var mode = DlssMode;
+            if (mode == DlssMode.Off)
+            {
+                upscaler?.Dispose();
+                upscaler = null;
+            }
+            else if (upscaler == null)
+            {
+                upscaler = DlssUpscaler.Create(Device, mode);
+                if (upscaler == null)
+                {
+                    DlssMode = DlssMode.Off;
+                    DlssFailed?.Invoke();
+                }
+            }
+            else if (mode != upscaler.Mode)
+            {
+                upscaler.SetMode(mode);
+            }
+            if (upscalerReset)
+            {
+                upscalerReset = false;
+                upscaler?.Reset();
+            }
+        }
+
+        /// <summary>Tells the upscaler that the next frame has nothing to do with the last.</summary>
+        public void ResetUpscaler()
+        {
+            upscalerReset = true;
+        }
+
+        /// <summary>The camera for rendering the scene itself. Overlays drawn after UpscaleScene should use the original.</summary>
+        public Camera GetSceneCamera(Camera camera)
+        {
+            return (Upscaling && (upscaler != null)) ? upscaler.GetSceneCamera(camera) : camera;
+        }
+
+        private void UpdateUpscaler(DeviceContext context)
+        {
+            Upscaling = false;
+            ApplyDlssMode();
+            if (deferred && hdr && (upscaler != null) && (DXMan.backbuffer != null)) //its input is the deferred HDR scene
+            {
+                var size = DXMan.backbuffer.Description;
+                Upscaling = upscaler.BeginFrame(context, size.Width, size.Height);
+            }
+            DefScene?.SetRenderSize(DXMan, Upscaling ? upscaler?.RenderSize : null);
+
+            mipBiasSamplers.SetBias(Upscaling ? (upscaler?.MipBias ?? 0.0f) : 0.0f);
+        }
+
+        /// <summary>Upscales the scene, and leaves the result bound for overlays. Does nothing when not upscaling.</summary>
+        public void UpscaleScene(DeviceContext context, Camera camera)
+        {
+            if (!Upscaling || (upscaler == null) || (DefScene?.SceneColour == null))
+            {
+                return;
+            }
+
+            context.Rasterizer.State = rsSolid;
+            upscaler.Upscale(context, DefScene.SceneColour, CurrentElapsedTime);
+
+            Camera = camera;
+            RenderSceneOverlays(context);
+            context.OutputMerger.BlendState = bsDefault;
+        }
+
         public void BeginFrame(DeviceContext context, double currentRealTime, float elapsedTime)
         {
             if (disposed) return;
@@ -423,6 +508,7 @@ namespace CodeWalker.Rendering
                 DefScene.Dispose();
                 DefScene = null;
             }
+            UpdateUpscaler(context);
 
 
             foreach (var bucket in RenderBuckets)
@@ -509,9 +595,10 @@ namespace CodeWalker.Rendering
             return null;
         }
 
-        public void RenderQueued(DeviceContext context, Camera camera, Vector4 wind, float timeOfDay)
+        public void RenderQueued(DeviceContext context, Camera viewCamera, Vector4 wind, float timeOfDay)
         {
             GeometryCount = 0;
+            var camera = GetSceneCamera(viewCamera);
             Camera = camera;
 
 
@@ -555,7 +642,7 @@ namespace CodeWalker.Rendering
 
             if (shadows && (Shadowmap != null))
             {
-                RenderShadowmap(context);
+                RenderShadowmap(context, viewCamera);
             }
             FrameBenchmark.ShadowDraws = GeometryCount;
             FrameBenchmark.Lap(FramePhase.Shadow);
@@ -792,9 +879,31 @@ namespace CodeWalker.Rendering
                 context.OutputMerger.DepthStencilState = dsEnabled;
             }
 
+            if (!Upscaling)
+            {
+                RenderSceneOverlays(context);
+            }
+
+
+            context.OutputMerger.BlendState = bsDefault;
+
+
+            FrameBenchmark.Lap(FramePhase.Atmosphere);
+            FrameBenchmark.GpuLap(context, GpuPhase.Atmosphere);
+
+            RenderedGeometries = GeometryCount;
+
+        }
+
+        private void RenderSceneOverlays(DeviceContext context)
+        {
             if (RenderBoundGeoms.Count > 0) //collision meshes pass
             {
-                if (DefScene != null)
+                if (Upscaling)
+                {
+                    upscaler?.Output?.ClearDepth(context);
+                }
+                else if (DefScene != null)
                 {
                     DefScene.ClearDepth(context);
                 }
@@ -819,18 +928,8 @@ namespace CodeWalker.Rendering
                 context.OutputMerger.DepthStencilState = PathsDepthClip ? dsDisableWrite : dsDisableAll;// dsEnabled; //
                 context.Rasterizer.State = rsSolid;
 
-                Paths.RenderBatches(context, RenderPathBatches, camera, GlobalLights, SelectedScenarioNodePosition);
+                Paths.RenderBatches(context, RenderPathBatches, Camera, GlobalLights, SelectedScenarioNodePosition);
             }
-
-
-            context.OutputMerger.BlendState = bsDefault;
-
-
-            FrameBenchmark.Lap(FramePhase.Atmosphere);
-            FrameBenchmark.GpuLap(context, GpuPhase.Atmosphere);
-
-            RenderedGeometries = GeometryCount;
-
         }
 
         public void RenderFinalPass(DeviceContext context)
@@ -841,14 +940,14 @@ namespace CodeWalker.Rendering
 
             if (HDR != null)
             {
-                if (DefScene != null && DefScene.SSAASampleCount > 1)
+                if (DefScene != null && DefScene.SSAASampleCount > 1 && !Upscaling)
                 {
                     HDR.SetPrimary(context);
                     DefScene.SSAAPass(context);
                 }
 
                 HDR.ReferenceWeather = GlobalLights.Weather;
-                HDR.Render(DXMan, CurrentElapsedTime, DefScene);
+                HDR.Render(DXMan, CurrentElapsedTime, DefScene, Upscaling ? upscaler?.Output : null);
             }
             else if (DefScene != null)
             {
@@ -861,7 +960,7 @@ namespace CodeWalker.Rendering
             Basic.Deferred = deferred;
         }
 
-        private void RenderShadowmap(DeviceContext context)
+        private void RenderShadowmap(DeviceContext context, Camera camera)
         {
             if (Shadowmap == null) return;
             context.OutputMerger.BlendState = bsDefault;
@@ -898,7 +997,7 @@ namespace CodeWalker.Rendering
             }
 
             //render cascades
-            Shadowmap.BeginUpdate(context, Camera, GlobalLights.Params.LightDir, shadowcasters);
+            Shadowmap.BeginUpdate(context, camera, GlobalLights.Params.LightDir, shadowcasters);
             for (int i = 0; i < Shadowmap.CascadeCount; i++)
             {
                 var cascade = Shadowmap.Cascades[i];

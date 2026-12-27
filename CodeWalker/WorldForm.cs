@@ -2732,6 +2732,8 @@ namespace CodeWalker
                     Renderer.RenderWorldParticleFxSprites();
                 }
 
+                Renderer.UpscaleScene();
+
                 Renderer.RenderBounds(SelectionMode);
 
                 Renderer.RenderSelectionGeometry(SelectionMode);
@@ -8151,6 +8153,10 @@ namespace CodeWalker
             LocatorStyleComboBox.SelectedIndex = Math.Max(LocatorStyleComboBox.FindString(s.LocatorStyle), 0);
             MarkerDepthClipCheckBox.Checked = s.MarkerDepthClip;
             AnisotropicFilteringCheckBox.Checked = s.AnisotropicFiltering;
+            Renderer.shaders.DlssFailed -= Shaders_DlssFailed; //the settings can be loaded again
+            Renderer.shaders.DlssFailed += Shaders_DlssFailed;
+            DlssComboBox.Enabled = DlssUpscaler.IsSupported(Renderer.DXMan.device);
+            DlssComboBox.SelectedIndex = DlssComboBox.Enabled ? Math.Max(DlssComboBox.FindString(s.DLSS), 0) : 0;
             BoundsStyleComboBox.SelectedIndex = Math.Max(BoundsStyleComboBox.FindString(s.BoundsStyle), 0);
             BoundsDepthClipCheckBox.Checked = s.BoundsDepthClip;
             BoundsRangeTrackBar.Value = s.BoundsRange;
@@ -8207,6 +8213,10 @@ namespace CodeWalker
             s.LocatorStyle = LocatorStyleComboBox.Text;
             s.MarkerDepthClip = MarkerDepthClipCheckBox.Checked;
             s.AnisotropicFiltering = AnisotropicFilteringCheckBox.Checked;
+            if (DlssComboBox.Enabled)
+            {
+                s.DLSS = DlssComboBox.Text;
+            }
             s.BoundsStyle = BoundsStyleComboBox.Text;
             s.BoundsDepthClip = BoundsDepthClipCheckBox.Checked;
             s.BoundsRange = BoundsRangeTrackBar.Value;
@@ -10133,6 +10143,7 @@ namespace CodeWalker
                     }
                     break;
             }
+            Renderer.ResetUpscaler();
 
             if ((camera == null) || (camera.FollowEntity == null)) return;
             if (rendermaps || renderworld)
@@ -10791,6 +10802,20 @@ namespace CodeWalker
         private void AnisotropicFilteringCheckBox_CheckedChanged(object sender, EventArgs e)
         {
             Renderer.shaders.AnisotropicFiltering = AnisotropicFilteringCheckBox.Checked;
+        }
+
+        private void DlssComboBox_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            Renderer.shaders.DlssMode = (DlssMode)DlssComboBox.SelectedIndex;
+        }
+
+        private void Shaders_DlssFailed()
+        {
+            BeginInvoke(() =>
+            {
+                DlssComboBox.Enabled = false; //the GPU or driver turned out not to support it
+                DlssComboBox.SelectedIndex = 0;
+            });
         }
 
         private void WorldMaxLodComboBox_SelectedIndexChanged(object sender, EventArgs e)
@@ -11497,6 +11522,11 @@ namespace CodeWalker
         }
 
         private void RenderModeComboBox_KeyPress(object sender, KeyPressEventArgs e)
+        {
+            e.Handled = true;
+        }
+
+        private void DlssComboBox_KeyPress(object sender, KeyPressEventArgs e)
         {
             e.Handled = true;
         }

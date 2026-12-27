@@ -566,6 +566,8 @@
       <ShaderType Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Pixel</ShaderType>
     </FxCompile>
     <FxCompile Include="WorldAtmospherePS.hlsl"><ShaderType>Pixel</ShaderType></FxCompile>
+    <FxCompile Include="UpscaleDepthPS.hlsl"><ShaderType>Pixel</ShaderType></FxCompile>
+    <FxCompile Include="UpscaleMotionPS.hlsl"><ShaderType>Pixel</ShaderType></FxCompile>
     <FxCompile Include="PPFinalPassPS.hlsl">
       <ShaderType Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Pixel</ShaderType>
       <ShaderType Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Pixel</ShaderType>
@@ -849,6 +851,7 @@
     <None Include="TerrainVS.hlsli" />
     <None Include="GrassFur.hlsli" />
     <None Include="TreesLodPS.hlsli" />
+    <None Include="UpscaleVars.hlsli" />
     <None Include="WaterPS.hlsli" />
     <None Include="WaterVS.hlsli" />
   </ItemGroup>

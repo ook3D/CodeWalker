@@ -225,7 +225,7 @@ namespace CodeWalker.Rendering
             if (currentLayerCount > 128) currentLayerCount = 128;
 
             // bind textures
-            context.PixelShader.SetSampler(0, texsampler);
+            context.PixelShader.SetSampler(0, SceneSampler(texsampler));
             context.PixelShader.SetSampler(1, heightsampler);
 
             if (geom.RenderableTextures != null)

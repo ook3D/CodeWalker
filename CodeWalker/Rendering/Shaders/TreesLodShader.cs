@@ -303,7 +303,7 @@ namespace CodeWalker.Rendering
 
             if (usediff && texture != null)
             {
-                context.PixelShader.SetSampler(0, texsampler);
+                context.PixelShader.SetSampler(0, SceneSampler(texsampler));
                 //context.PixelShader.SetShaderResource(0, difftex.ShaderResourceView);
                 texture.SetPSResource(context, 0);
             }

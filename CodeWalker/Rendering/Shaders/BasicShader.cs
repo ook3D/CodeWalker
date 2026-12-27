@@ -580,7 +580,7 @@ namespace CodeWalker.Rendering
             VSEntityVars.SetVSCBuffer(context, 2);
             PSGeomVars.SetPSCBuffer(context, 2);
             VSGeomVars.SetVSCBuffer(context, 4);
-            context.PixelShader.SetSampler(0, AnisotropicFilter ? texsampleranis : texsampler);
+            context.PixelShader.SetSampler(0, SceneSampler(AnisotropicFilter ? texsampleranis : texsampler));
             context.PixelShader.SetShaderResource(8, null);
             boundTintSampler = null;
             boundHairNoise = null;

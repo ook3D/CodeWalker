@@ -21,7 +21,7 @@ namespace CodeWalker.Rendering
     }
 
     //GPU timestamps, in the order they are issued. Each measures the work since the previous one.
-    internal enum GpuPhase { Start, SkyAndClear, Shadow, Solid, Forward, Lights, Atmosphere, Post, Count }
+    internal enum GpuPhase { Start, SkyAndClear, Shadow, Solid, Forward, Lights, Atmosphere, Upscale, Post, Count }
 
     /// <summary>
     /// World view frame benchmark. Off unless the CW_FRAME_BENCH environment variable names an output folder: Enabled is a
@@ -256,6 +256,8 @@ namespace CodeWalker.Rendering
             form.BeginInvoke(() =>
             {
                 form.WindowState = FormWindowState.Normal;
+                form.FormBorderStyle = FormBorderStyle.None; //a frame would not fit on the screen at its full size
+                form.Location = Screen.PrimaryScreen!.Bounds.Location;
                 form.ClientSize = new System.Drawing.Size(int.Parse(size[0]), int.Parse(size[1]));
             });
         }

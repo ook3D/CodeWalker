@@ -152,6 +152,8 @@
       <Filter>PostProcessor</Filter>
     </FxCompile>
     <FxCompile Include="WorldAtmospherePS.hlsl"><Filter>PostProcessor</Filter></FxCompile>
+    <FxCompile Include="UpscaleDepthPS.hlsl"><Filter>PostProcessor</Filter></FxCompile>
+    <FxCompile Include="UpscaleMotionPS.hlsl"><Filter>PostProcessor</Filter></FxCompile>
     <FxCompile Include="PPFinalPassPS.hlsl">
       <Filter>PostProcessor</Filter>
     </FxCompile>

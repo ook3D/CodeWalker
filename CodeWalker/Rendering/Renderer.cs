@@ -384,7 +384,25 @@ namespace CodeWalker.Rendering
             shaders.SetGlobalLightParams(globalLights);
             shaders.RenderQueued(context, camera, currentWindVec, timeofday);
 
-            RenderSkeletons();
+            if (!shaders.Upscaling)
+            {
+                RenderSkeletons();
+            }
+        }
+        /// <summary>For when the view changes to show something else, so DLSS does not blend it with what was there before.</summary>
+        public void ResetUpscaler()
+        {
+            shaderManager?.ResetUpscaler();
+        }
+        /// <summary>Ends the part of the frame that DLSS upscales. Everything drawn after this is at the output resolution.</summary>
+        public void UpscaleScene()
+        {
+            if (shaders.Upscaling)
+            {
+                shaders.UpscaleScene(context, camera);
+                RenderSkeletons();
+            }
+            FrameBenchmark.GpuLap(context, GpuPhase.Upscale);
         }
 
         public CodeWalker.World.CutsceneDepthOfField? CutsceneDepthOfField { get; set; }
@@ -1697,7 +1715,7 @@ namespace CodeWalker.Rendering
                 if (!shaderSet)
                 {
                     ps.SetShader(context);
-                    ps.SetSceneVars(context, camera, null, globalLights);
+                    ps.SetSceneVars(context, shaders.GetSceneCamera(camera), null, globalLights);
                     shaders.SetRasterizerMode(context, RasterizerMode.SolidDblSided);
                     shaders.SetDepthStencilMode(context, DepthStencilMode.DisableWrite);
                     shaderSet = true;
@@ -1926,7 +1944,7 @@ namespace CodeWalker.Rendering
                 rinst.Renderable = sdrnd;
                 shader.SetShader(context);
                 shader.SetInputLayout(context, VertexType.PTT);
-                shader.SetSceneVars(context, camera, null, globalLights);
+                shader.SetSceneVars(context, shaders.GetSceneCamera(camera), null, globalLights);
                 shader.SetEntityVars(context, ref rinst);
 
                 RenderableModel? rmod = ((sdrnd.HDModels != null) && (sdrnd.HDModels.Length > 0)) ? sdrnd.HDModels[0] : null;
@@ -1942,12 +1960,12 @@ namespace CodeWalker.Rendering
 
                 //shaders.SetRasterizerMode(context, RasterizerMode.SolidDblSided);
                 //shaders.SetDepthStencilMode(context, DepthStencilMode.Enabled);
-                shader.RenderSun(context, camera, weather, globalLights);
+                shader.RenderSun(context, shaders.GetSceneCamera(camera), weather, globalLights);
 
 
                 if ((rendermoon) && (moontex != null) && (moontex.IsLoaded))
                 {
-                    shader.RenderMoon(context, camera, weather, globalLights, moontex);
+                    shader.RenderMoon(context, shaders.GetSceneCamera(camera), weather, globalLights, moontex);
                 }
 
 
@@ -1975,7 +1993,7 @@ namespace CodeWalker.Rendering
 
             shader.SetShader(context);
             shader.UpdateCloudsLocals(clouds, globalLights);
-            shader.SetSceneVars(context, camera, null, globalLights);
+            shader.SetSceneVars(context, shaders.GetSceneCamera(camera), null, globalLights);
 
             var vtype = (VertexType)0;
 
