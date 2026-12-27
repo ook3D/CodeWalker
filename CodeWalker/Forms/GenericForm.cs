@@ -34,6 +34,7 @@ namespace CodeWalker.Forms
         {
             ExploreForm = exploreForm;
             InitializeComponent();
+            ApplyViewerStyle(AppTheme.Current);
         }
 
 

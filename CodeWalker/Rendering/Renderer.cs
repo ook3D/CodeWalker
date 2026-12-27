@@ -187,9 +187,13 @@ namespace CodeWalker.Rendering
             renderableCache = new RenderableCache();
 
             var s = Settings.Default;
-            camera = new Camera(s.CameraSmoothing, s.CameraSensitivity, s.CameraFieldOfView);
+            camera = new Camera(s.CameraSmoothing, s.CameraSensitivity / DpiScale, s.CameraFieldOfView);
+            camera.DpiScale = DpiScale;
         }
 
+
+        //mouse deltas are physical pixels; drag sensitivities are tuned for 96 DPI ones
+        public float DpiScale => (Form?.Form.DeviceDpi ?? 96) / 96.0f; //no form in tests
 
         public bool Init()
         {
@@ -229,7 +233,7 @@ namespace CodeWalker.Rendering
 
             markerquad?.Dispose();
 
-            shaders.Dispose();
+            shaderManager?.Dispose();
 
             currentdevice = null;
         }
@@ -649,8 +653,9 @@ namespace CodeWalker.Rendering
             {
                 if (marker.Icon is not { TexView: { } textureView } icon) continue;
                 Vector2 texs = new Vector2(icon.TexWidth, icon.TexHeight);
-                Vector2 size = texs * marker.Distance;
-                Vector2 offset = (new Vector2(texs.X, -texs.Y) - new Vector2(icon.Center.X, -icon.Center.Y) * 2.0f) * marker.Distance;
+                float pixel = marker.Distance * camera.DpiScale;
+                Vector2 size = texs * pixel;
+                Vector2 offset = (new Vector2(texs.X, -texs.Y) - new Vector2(icon.Center.X, -icon.Center.Y) * 2.0f) * pixel;
                 shader.SetMarkerVars(context, marker.CamRelPos, size, offset);
                 shader.SetTexture(context, textureView);
                 markerquad?.Draw(context);
@@ -658,6 +663,16 @@ namespace CodeWalker.Rendering
 
             shader.UnbindResources(context);
 
+        }
+
+
+
+        //the clickable area of a marker drawn above; dx and dy are render pixels from its position
+        public static bool IsOnMarker(MapIcon icon, float dx, float dy, float dpiScale)
+        {
+            float mcx = icon.Center.X * dpiScale;
+            float mcy = icon.Center.Y * dpiScale;
+            return (dx >= -mcx && dx <= mcx) && (dy <= 0.0f && dy >= -mcy);
         }
 
 
@@ -692,7 +707,7 @@ namespace CodeWalker.Rendering
             var pos = ent.WidgetPosition;
             var ori = ent.WidgetOrientation;
 
-            float pxsize = 120.0f;
+            float pxsize = 120.0f * camera.DpiScale;
             float sssize = pxsize / camera.Height;
             float dist = (pos - camera.Position).Length();
             float size = sssize * dist;
@@ -738,7 +753,8 @@ namespace CodeWalker.Rendering
         public void RenderEntityOutline(Renderable? renderable, Vector3 camrel, Quaternion orientation, Vector3 scale, Vector4 outlineColour, int outlineWidth = 3)
         {
             if (renderable == null || shaderManager?.Outline == null) return;
-            shaders.Outline.RenderOutline(context, camera, shaders, renderable, camrel, orientation, scale, outlineColour, outlineWidth);
+            int width = (int)Math.Round(outlineWidth * camera.DpiScale, MidpointRounding.AwayFromZero); //the shader stops at 8
+            shaders.Outline.RenderOutline(context, camera, shaders, renderable, camrel, orientation, scale, outlineColour, width);
         }
 
         public void RenderMouseHit(BoundsShaderMode mode, ref Vector3 camrel, ref Vector3 bbmin, ref Vector3 bbmax, ref Vector3 scale, ref Quaternion ori, float bsphrad)

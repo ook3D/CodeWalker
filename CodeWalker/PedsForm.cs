@@ -124,6 +124,7 @@ namespace CodeWalker
         public PedsForm()
         {
             InitializeComponent();
+            ApplyPedsStyle(AppTheme.Current);
 
             ComponentComboBoxes = new[]
             {
@@ -1184,7 +1185,7 @@ namespace CodeWalker
                     else if (Renderer.controltimeofday)
                     {
                         float tod = Renderer.timeofday;
-                        tod += (dx - dy) / 30.0f;
+                        tod += (dx - dy) / (30.0f * Renderer.DpiScale);
                         while (tod >= 24.0f) tod -= 24.0f;
                         while (tod < 0.0f) tod += 24.0f;
                         timecycle.SetTime(tod);

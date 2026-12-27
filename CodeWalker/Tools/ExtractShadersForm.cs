@@ -22,6 +22,7 @@ namespace CodeWalker.Tools
         public ExtractShadersForm()
         {
             InitializeComponent();
+            AppTheme.Apply(this);
         }
 
         private void ExtractShadersForm_Load(object sender, EventArgs e)

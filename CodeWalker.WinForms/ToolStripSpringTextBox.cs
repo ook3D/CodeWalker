@@ -40,7 +40,7 @@ namespace CodeWalker.WinForms
             foreach (ToolStripItem item in Owner.Items)
             {
                 // Ignore items on the overflow menu.
-                if (item.IsOnOverflow) continue;
+                if (item.IsOnOverflow || !item.Available) continue;
 
                 if (item is ToolStripSpringTextBox)
                 {
@@ -49,15 +49,15 @@ namespace CodeWalker.WinForms
                     springBoxCount++;
                     width -= item.Margin.Horizontal;
                 }
-                else if (item is ToolStripSplitButton)
+                else if ((item is ToolStripSplitButton split) && (split.DropDownButtonWidth > 0))
                 {
-                    width = width - 32 - item.Margin.Horizontal; //dexyfex bugfix for changing split button image...
+                    width = width - Math.Max(item.Width, (int)(32 * Owner.DeviceDpi / 96.0f)) - item.Margin.Horizontal; //dexyfex bugfix for changing split button image...
                 }
                 else
                 {
                     // For all other items, subtract the full width from the total
                     // available width.
-                    width = width - item.Width - item.Margin.Horizontal;
+                    width = width - Math.Max(Math.Max(item.Width, item.GetPreferredSize(Size.Empty).Width), (item as ToolStripControlHost)?.Control.Width ?? 0) - item.Margin.Horizontal;
                 }
             }
 

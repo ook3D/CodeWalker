@@ -16,6 +16,7 @@ namespace CodeWalker.Tools
         public JenkGenForm()
         {
             InitializeComponent();
+            AppTheme.Apply(this);
         }
 
         private void InputTextBox_TextChanged(object sender, EventArgs e)

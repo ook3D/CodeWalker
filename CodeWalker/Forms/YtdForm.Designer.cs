@@ -48,25 +48,26 @@
             this.MainToolbar = new System.Windows.Forms.StatusStrip();
             this.StatusLabel = new System.Windows.Forms.ToolStripStatusLabel();
             this.MainSplitContainer = new System.Windows.Forms.SplitContainer();
-            this.ReplaceTextureButton = new System.Windows.Forms.Button();
-            this.RemoveTextureButton = new System.Windows.Forms.Button();
-            this.AddTextureButton = new System.Windows.Forms.Button();
-            this.TexturesListView = new System.Windows.Forms.ListView();
+            this.ToolbarSeparator = new System.Windows.Forms.ToolStripSeparator();
+            this.AddTextureButton = new System.Windows.Forms.ToolStripButton();
+            this.RemoveTextureButton = new System.Windows.Forms.ToolStripButton();
+            this.ReplaceTextureButton = new System.Windows.Forms.ToolStripButton();
+            this.TexturesListView = new CodeWalker.WinForms.Themes.ThemeListView();
             this.TextureNameColumnHeader = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
             this.TextureSizeColumnHeader = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
-            this.label5 = new System.Windows.Forms.Label();
+            this.HeaderPanel = new System.Windows.Forms.Panel();
+            this.NameLabel = new System.Windows.Forms.Label();
+            this.NameFieldPanel = new System.Windows.Forms.Panel();
             this.SelTextureNameTextBox = new System.Windows.Forms.TextBox();
-            this.TextureTabControl = new System.Windows.Forms.TabControl();
-            this.TextureTabPage = new System.Windows.Forms.TabPage();
-            this.label1 = new System.Windows.Forms.Label();
-            this.SelTextureZoomCombo = new System.Windows.Forms.ComboBox();
+            this.TextureViewPanel = new System.Windows.Forms.Panel();
             this.SelTexturePanel = new System.Windows.Forms.Panel();
             this.SelTexturePictureBox = new System.Windows.Forms.PictureBox();
-            this.SelTextureMipLabel = new System.Windows.Forms.Label();
-            this.SelTextureDimensionsLabel = new System.Windows.Forms.Label();
-            this.SelTextureMipTrackBar = new System.Windows.Forms.TrackBar();
-            this.label4 = new System.Windows.Forms.Label();
-            this.DetailsTabPage = new System.Windows.Forms.TabPage();
+            this.BottomBarPanel = new System.Windows.Forms.Panel();
+            this.MipLabel = new System.Windows.Forms.Label();
+            this.SelTextureMipCombo = new System.Windows.Forms.ComboBox();
+            this.ZoomLabel = new System.Windows.Forms.Label();
+            this.SelTextureZoomCombo = new System.Windows.Forms.ComboBox();
+            this.DetailsViewPanel = new System.Windows.Forms.Panel();
             this.DetailsPropertyGrid = new CodeWalker.WinForms.PropertyGridFix();
             this.SaveDDSFileDialog = new System.Windows.Forms.SaveFileDialog();
             this.FolderBrowserDialog = new System.Windows.Forms.FolderBrowserDialog();
@@ -79,12 +80,13 @@
             this.MainSplitContainer.Panel1.SuspendLayout();
             this.MainSplitContainer.Panel2.SuspendLayout();
             this.MainSplitContainer.SuspendLayout();
-            this.TextureTabControl.SuspendLayout();
-            this.TextureTabPage.SuspendLayout();
+            this.HeaderPanel.SuspendLayout();
+            this.NameFieldPanel.SuspendLayout();
+            this.TextureViewPanel.SuspendLayout();
             this.SelTexturePanel.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.SelTexturePictureBox)).BeginInit();
-            ((System.ComponentModel.ISupportInitialize)(this.SelTextureMipTrackBar)).BeginInit();
-            this.DetailsTabPage.SuspendLayout();
+            this.BottomBarPanel.SuspendLayout();
+            this.DetailsViewPanel.SuspendLayout();
             this.SuspendLayout();
             // 
             // menuStrip1
@@ -147,6 +149,7 @@
             // 
             this.EditMenu.Enabled = false;
             this.EditMenu.Name = "EditMenu";
+            this.EditMenu.Visible = false;
             this.EditMenu.Size = new System.Drawing.Size(39, 20);
             this.EditMenu.Text = "Edit";
             // 
@@ -154,6 +157,7 @@
             // 
             this.ViewMenu.Enabled = false;
             this.ViewMenu.Name = "ViewMenu";
+            this.ViewMenu.Visible = false;
             this.ViewMenu.Size = new System.Drawing.Size(44, 20);
             this.ViewMenu.Text = "View";
             // 
@@ -162,7 +166,11 @@
             this.toolStrip1.Items.AddRange(new System.Windows.Forms.ToolStripItem[] {
             this.NewButton,
             this.OpenButton,
-            this.SaveButton});
+            this.SaveButton,
+            this.ToolbarSeparator,
+            this.AddTextureButton,
+            this.RemoveTextureButton,
+            this.ReplaceTextureButton});
             this.toolStrip1.Location = new System.Drawing.Point(0, 24);
             this.toolStrip1.Name = "toolStrip1";
             this.toolStrip1.Size = new System.Drawing.Size(845, 25);
@@ -176,6 +184,7 @@
             this.NewButton.Image = ((System.Drawing.Image)(resources.GetObject("NewButton.Image")));
             this.NewButton.ImageTransparentColor = System.Drawing.Color.Magenta;
             this.NewButton.Name = "NewButton";
+            this.NewButton.Visible = false;
             this.NewButton.Size = new System.Drawing.Size(32, 22);
             this.NewButton.Text = "New YTD...";
             // 
@@ -186,6 +195,7 @@
             this.OpenButton.Image = ((System.Drawing.Image)(resources.GetObject("OpenButton.Image")));
             this.OpenButton.ImageTransparentColor = System.Drawing.Color.Magenta;
             this.OpenButton.Name = "OpenButton";
+            this.OpenButton.Visible = false;
             this.OpenButton.Size = new System.Drawing.Size(32, 22);
             this.OpenButton.Text = "Open YTD...";
             // 
@@ -234,6 +244,37 @@
             this.ToolbarSaveAllTexturesMenu.Text = "Save All Textures...";
             this.ToolbarSaveAllTexturesMenu.Click += new System.EventHandler(this.ToolbarSaveAllTexturesMenu_Click);
             // 
+            // ToolbarSeparator
+            // 
+            this.ToolbarSeparator.Name = "ToolbarSeparator";
+            this.ToolbarSeparator.Size = new System.Drawing.Size(6, 25);
+            // 
+            // AddTextureButton
+            // 
+            this.AddTextureButton.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Image;
+            this.AddTextureButton.Name = "AddTextureButton";
+            this.AddTextureButton.Size = new System.Drawing.Size(23, 22);
+            this.AddTextureButton.Text = "Add texture...";
+            this.AddTextureButton.Click += new System.EventHandler(this.AddTextureButton_Click);
+            // 
+            // RemoveTextureButton
+            // 
+            this.RemoveTextureButton.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Image;
+            this.RemoveTextureButton.Enabled = false;
+            this.RemoveTextureButton.Name = "RemoveTextureButton";
+            this.RemoveTextureButton.Size = new System.Drawing.Size(23, 22);
+            this.RemoveTextureButton.Text = "Remove texture";
+            this.RemoveTextureButton.Click += new System.EventHandler(this.RemoveTextureButton_Click);
+            // 
+            // ReplaceTextureButton
+            // 
+            this.ReplaceTextureButton.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Image;
+            this.ReplaceTextureButton.Enabled = false;
+            this.ReplaceTextureButton.Name = "ReplaceTextureButton";
+            this.ReplaceTextureButton.Size = new System.Drawing.Size(23, 22);
+            this.ReplaceTextureButton.Text = "Replace texture...";
+            this.ReplaceTextureButton.Click += new System.EventHandler(this.ReplaceTextureButton_Click);
+            // 
             // MainToolbar
             // 
             this.MainToolbar.Items.AddRange(new System.Windows.Forms.ToolStripItem[] {
@@ -259,70 +300,31 @@
             // 
             // MainSplitContainer.Panel1
             // 
-            this.MainSplitContainer.Panel1.Controls.Add(this.ReplaceTextureButton);
-            this.MainSplitContainer.Panel1.Controls.Add(this.RemoveTextureButton);
-            this.MainSplitContainer.Panel1.Controls.Add(this.AddTextureButton);
             this.MainSplitContainer.Panel1.Controls.Add(this.TexturesListView);
             // 
             // MainSplitContainer.Panel2
             // 
-            this.MainSplitContainer.Panel2.Controls.Add(this.label5);
-            this.MainSplitContainer.Panel2.Controls.Add(this.SelTextureNameTextBox);
-            this.MainSplitContainer.Panel2.Controls.Add(this.TextureTabControl);
+            this.MainSplitContainer.Panel2.Controls.Add(this.TextureViewPanel);
+            this.MainSplitContainer.Panel2.Controls.Add(this.DetailsViewPanel);
+            this.MainSplitContainer.Panel2.Controls.Add(this.HeaderPanel);
             this.MainSplitContainer.Size = new System.Drawing.Size(845, 489);
             this.MainSplitContainer.SplitterDistance = 257;
             this.MainSplitContainer.TabIndex = 3;
             // 
-            // ReplaceTextureButton
-            // 
-            this.ReplaceTextureButton.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
-            this.ReplaceTextureButton.Enabled = false;
-            this.ReplaceTextureButton.Location = new System.Drawing.Point(170, 462);
-            this.ReplaceTextureButton.Name = "ReplaceTextureButton";
-            this.ReplaceTextureButton.Size = new System.Drawing.Size(75, 23);
-            this.ReplaceTextureButton.TabIndex = 3;
-            this.ReplaceTextureButton.Text = "Replace...";
-            this.ReplaceTextureButton.UseVisualStyleBackColor = true;
-            this.ReplaceTextureButton.Click += new System.EventHandler(this.ReplaceTextureButton_Click);
-            // 
-            // RemoveTextureButton
-            // 
-            this.RemoveTextureButton.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
-            this.RemoveTextureButton.Enabled = false;
-            this.RemoveTextureButton.Location = new System.Drawing.Point(89, 462);
-            this.RemoveTextureButton.Name = "RemoveTextureButton";
-            this.RemoveTextureButton.Size = new System.Drawing.Size(75, 23);
-            this.RemoveTextureButton.TabIndex = 2;
-            this.RemoveTextureButton.Text = "Remove";
-            this.RemoveTextureButton.UseVisualStyleBackColor = true;
-            this.RemoveTextureButton.Click += new System.EventHandler(this.RemoveTextureButton_Click);
-            // 
-            // AddTextureButton
-            // 
-            this.AddTextureButton.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
-            this.AddTextureButton.Location = new System.Drawing.Point(8, 462);
-            this.AddTextureButton.Name = "AddTextureButton";
-            this.AddTextureButton.Size = new System.Drawing.Size(75, 23);
-            this.AddTextureButton.TabIndex = 1;
-            this.AddTextureButton.Text = "Add...";
-            this.AddTextureButton.UseVisualStyleBackColor = true;
-            this.AddTextureButton.Click += new System.EventHandler(this.AddTextureButton_Click);
-            // 
             // TexturesListView
             // 
             this.TexturesListView.AllowDrop = true;
-            this.TexturesListView.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
-            | System.Windows.Forms.AnchorStyles.Left) 
-            | System.Windows.Forms.AnchorStyles.Right)));
             this.TexturesListView.Columns.AddRange(new System.Windows.Forms.ColumnHeader[] {
             this.TextureNameColumnHeader,
             this.TextureSizeColumnHeader});
             this.TexturesListView.FullRowSelect = true;
             this.TexturesListView.HideSelection = false;
-            this.TexturesListView.Location = new System.Drawing.Point(3, 3);
+            this.TexturesListView.BorderStyle = System.Windows.Forms.BorderStyle.None;
+            this.TexturesListView.Dock = System.Windows.Forms.DockStyle.Fill;
+            this.TexturesListView.Location = new System.Drawing.Point(0, 0);
             this.TexturesListView.Name = "TexturesListView";
             this.TexturesListView.ShowItemToolTips = true;
-            this.TexturesListView.Size = new System.Drawing.Size(251, 453);
+            this.TexturesListView.Size = new System.Drawing.Size(257, 489);
             this.TexturesListView.TabIndex = 0;
             this.TexturesListView.UseCompatibleStateImageBehavior = false;
             this.TexturesListView.View = System.Windows.Forms.View.Details;
@@ -340,95 +342,52 @@
             this.TextureSizeColumnHeader.Text = "Size";
             this.TextureSizeColumnHeader.Width = 72;
             // 
-            // label5
+            // HeaderPanel
             // 
-            this.label5.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
-            this.label5.AutoSize = true;
-            this.label5.Location = new System.Drawing.Point(262, 6);
-            this.label5.Name = "label5";
-            this.label5.Size = new System.Drawing.Size(38, 13);
-            this.label5.TabIndex = 50;
-            this.label5.Text = "Name:";
+            this.HeaderPanel.Controls.Add(this.NameLabel);
+            this.HeaderPanel.Controls.Add(this.NameFieldPanel);
+            this.HeaderPanel.Dock = System.Windows.Forms.DockStyle.Top;
+            this.HeaderPanel.Name = "HeaderPanel";
+            this.HeaderPanel.Size = new System.Drawing.Size(584, 24);
+            // 
+            // NameLabel
+            // 
+            this.NameLabel.AutoSize = true;
+            this.NameLabel.Name = "NameLabel";
+            this.NameLabel.Size = new System.Drawing.Size(38, 13);
+            this.NameLabel.TabIndex = 0;
+            this.NameLabel.Text = "Name";
+            // 
+            // NameFieldPanel
+            // 
+            this.NameFieldPanel.Controls.Add(this.SelTextureNameTextBox);
+            this.NameFieldPanel.Name = "NameFieldPanel";
+            this.NameFieldPanel.Size = new System.Drawing.Size(260, 20);
             // 
             // SelTextureNameTextBox
             // 
-            this.SelTextureNameTextBox.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
-            this.SelTextureNameTextBox.Location = new System.Drawing.Point(306, 3);
+            this.SelTextureNameTextBox.BorderStyle = System.Windows.Forms.BorderStyle.None;
             this.SelTextureNameTextBox.Name = "SelTextureNameTextBox";
-            this.SelTextureNameTextBox.Size = new System.Drawing.Size(271, 20);
-            this.SelTextureNameTextBox.TabIndex = 46;
+            this.SelTextureNameTextBox.Size = new System.Drawing.Size(250, 13);
+            this.SelTextureNameTextBox.TabIndex = 0;
             this.SelTextureNameTextBox.TextChanged += new System.EventHandler(this.SelTextureNameTextBox_TextChanged);
             // 
-            // TextureTabControl
+            // TextureViewPanel
             // 
-            this.TextureTabControl.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
-            | System.Windows.Forms.AnchorStyles.Left) 
-            | System.Windows.Forms.AnchorStyles.Right)));
-            this.TextureTabControl.Controls.Add(this.TextureTabPage);
-            this.TextureTabControl.Controls.Add(this.DetailsTabPage);
-            this.TextureTabControl.Location = new System.Drawing.Point(3, 3);
-            this.TextureTabControl.Name = "TextureTabControl";
-            this.TextureTabControl.SelectedIndex = 0;
-            this.TextureTabControl.Size = new System.Drawing.Size(578, 483);
-            this.TextureTabControl.TabIndex = 0;
-            // 
-            // TextureTabPage
-            // 
-            this.TextureTabPage.Controls.Add(this.label1);
-            this.TextureTabPage.Controls.Add(this.SelTextureZoomCombo);
-            this.TextureTabPage.Controls.Add(this.SelTexturePanel);
-            this.TextureTabPage.Controls.Add(this.SelTextureMipLabel);
-            this.TextureTabPage.Controls.Add(this.SelTextureDimensionsLabel);
-            this.TextureTabPage.Controls.Add(this.SelTextureMipTrackBar);
-            this.TextureTabPage.Controls.Add(this.label4);
-            this.TextureTabPage.Location = new System.Drawing.Point(4, 22);
-            this.TextureTabPage.Name = "TextureTabPage";
-            this.TextureTabPage.Padding = new System.Windows.Forms.Padding(3);
-            this.TextureTabPage.Size = new System.Drawing.Size(570, 457);
-            this.TextureTabPage.TabIndex = 0;
-            this.TextureTabPage.Text = "Texture";
-            this.TextureTabPage.UseVisualStyleBackColor = true;
-            // 
-            // label1
-            // 
-            this.label1.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
-            this.label1.AutoSize = true;
-            this.label1.Location = new System.Drawing.Point(452, 426);
-            this.label1.Name = "label1";
-            this.label1.Size = new System.Drawing.Size(37, 13);
-            this.label1.TabIndex = 54;
-            this.label1.Text = "Zoom:";
-            // 
-            // SelTextureZoomCombo
-            // 
-            this.SelTextureZoomCombo.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
-            this.SelTextureZoomCombo.FormattingEnabled = true;
-            this.SelTextureZoomCombo.Items.AddRange(new object[] {
-            "Fill",
-            "100%",
-            "200%"});
-            this.SelTextureZoomCombo.Location = new System.Drawing.Point(495, 423);
-            this.SelTextureZoomCombo.Name = "SelTextureZoomCombo";
-            this.SelTextureZoomCombo.Size = new System.Drawing.Size(69, 21);
-            this.SelTextureZoomCombo.TabIndex = 53;
-            this.SelTextureZoomCombo.Text = "Fill";
-            this.SelTextureZoomCombo.TextChanged += new System.EventHandler(this.SelTextureZoomCombo_TextChanged);
+            this.TextureViewPanel.Controls.Add(this.SelTexturePanel);
+            this.TextureViewPanel.Controls.Add(this.BottomBarPanel);
+            this.TextureViewPanel.Dock = System.Windows.Forms.DockStyle.Fill;
+            this.TextureViewPanel.Name = "TextureViewPanel";
+            this.TextureViewPanel.Size = new System.Drawing.Size(584, 465);
             // 
             // SelTexturePanel
             // 
-            this.SelTexturePanel.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
-            | System.Windows.Forms.AnchorStyles.Left) 
-            | System.Windows.Forms.AnchorStyles.Right)));
             this.SelTexturePanel.AutoScroll = true;
-            this.SelTexturePanel.BackColor = System.Drawing.Color.DarkGray;
-            this.SelTexturePanel.BackgroundImage = ((System.Drawing.Image)(resources.GetObject("SelTexturePanel.BackgroundImage")));
-            this.SelTexturePanel.BackgroundImageLayout = System.Windows.Forms.ImageLayout.Stretch;
-            this.SelTexturePanel.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
             this.SelTexturePanel.Controls.Add(this.SelTexturePictureBox);
-            this.SelTexturePanel.Location = new System.Drawing.Point(6, 6);
+            this.SelTexturePanel.Dock = System.Windows.Forms.DockStyle.Fill;
             this.SelTexturePanel.Name = "SelTexturePanel";
-            this.SelTexturePanel.Size = new System.Drawing.Size(559, 408);
-            this.SelTexturePanel.TabIndex = 52;
+            this.SelTexturePanel.Size = new System.Drawing.Size(584, 429);
+            this.SelTexturePanel.TabIndex = 0;
             // 
             // SelTexturePictureBox
             // 
@@ -440,70 +399,68 @@
             this.SelTexturePictureBox.TabIndex = 45;
             this.SelTexturePictureBox.TabStop = false;
             // 
-            // SelTextureMipLabel
+            // BottomBarPanel
             // 
-            this.SelTextureMipLabel.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
-            this.SelTextureMipLabel.AutoSize = true;
-            this.SelTextureMipLabel.Location = new System.Drawing.Point(44, 426);
-            this.SelTextureMipLabel.Name = "SelTextureMipLabel";
-            this.SelTextureMipLabel.Size = new System.Drawing.Size(13, 13);
-            this.SelTextureMipLabel.TabIndex = 51;
-            this.SelTextureMipLabel.Text = "0";
+            this.BottomBarPanel.Controls.Add(this.MipLabel);
+            this.BottomBarPanel.Controls.Add(this.SelTextureMipCombo);
+            this.BottomBarPanel.Controls.Add(this.ZoomLabel);
+            this.BottomBarPanel.Controls.Add(this.SelTextureZoomCombo);
+            this.BottomBarPanel.Dock = System.Windows.Forms.DockStyle.Bottom;
+            this.BottomBarPanel.Name = "BottomBarPanel";
+            this.BottomBarPanel.Size = new System.Drawing.Size(584, 36);
             // 
-            // SelTextureDimensionsLabel
+            // MipLabel
             // 
-            this.SelTextureDimensionsLabel.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
-            this.SelTextureDimensionsLabel.AutoSize = true;
-            this.SelTextureDimensionsLabel.Location = new System.Drawing.Point(304, 426);
-            this.SelTextureDimensionsLabel.Name = "SelTextureDimensionsLabel";
-            this.SelTextureDimensionsLabel.Size = new System.Drawing.Size(10, 13);
-            this.SelTextureDimensionsLabel.TabIndex = 49;
-            this.SelTextureDimensionsLabel.Text = "-";
+            this.MipLabel.AutoSize = true;
+            this.MipLabel.Name = "MipLabel";
+            this.MipLabel.Size = new System.Drawing.Size(38, 13);
+            this.MipLabel.TabIndex = 0;
+            this.MipLabel.Text = "Mip";
             // 
-            // SelTextureMipTrackBar
+            // SelTextureMipCombo
             // 
-            this.SelTextureMipTrackBar.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left) 
-            | System.Windows.Forms.AnchorStyles.Right)));
-            this.SelTextureMipTrackBar.AutoSize = false;
-            this.SelTextureMipTrackBar.BackColor = System.Drawing.SystemColors.ControlLightLight;
-            this.SelTextureMipTrackBar.LargeChange = 1;
-            this.SelTextureMipTrackBar.Location = new System.Drawing.Point(63, 420);
-            this.SelTextureMipTrackBar.Maximum = 0;
-            this.SelTextureMipTrackBar.Name = "SelTextureMipTrackBar";
-            this.SelTextureMipTrackBar.Size = new System.Drawing.Size(234, 31);
-            this.SelTextureMipTrackBar.TabIndex = 48;
-            this.SelTextureMipTrackBar.Scroll += new System.EventHandler(this.SelTextureMipTrackBar_Scroll);
+            this.SelTextureMipCombo.FormattingEnabled = true;
+            this.SelTextureMipCombo.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+            this.SelTextureMipCombo.SelectedIndexChanged += new System.EventHandler(this.SelTextureMipCombo_SelectedIndexChanged);
+            this.SelTextureMipCombo.Name = "SelTextureMipCombo";
+            this.SelTextureMipCombo.Size = new System.Drawing.Size(140, 21);
+            this.SelTextureMipCombo.TabIndex = 1;
             // 
-            // label4
+            // ZoomLabel
             // 
-            this.label4.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
-            this.label4.AutoSize = true;
-            this.label4.Location = new System.Drawing.Point(13, 426);
-            this.label4.Name = "label4";
-            this.label4.Size = new System.Drawing.Size(27, 13);
-            this.label4.TabIndex = 47;
-            this.label4.Text = "Mip:";
+            this.ZoomLabel.AutoSize = true;
+            this.ZoomLabel.Name = "ZoomLabel";
+            this.ZoomLabel.Size = new System.Drawing.Size(38, 13);
+            this.ZoomLabel.TabIndex = 2;
+            this.ZoomLabel.Text = "Zoom";
             // 
-            // DetailsTabPage
+            // SelTextureZoomCombo
             // 
-            this.DetailsTabPage.Controls.Add(this.DetailsPropertyGrid);
-            this.DetailsTabPage.Location = new System.Drawing.Point(4, 22);
-            this.DetailsTabPage.Name = "DetailsTabPage";
-            this.DetailsTabPage.Padding = new System.Windows.Forms.Padding(3);
-            this.DetailsTabPage.Size = new System.Drawing.Size(570, 457);
-            this.DetailsTabPage.TabIndex = 1;
-            this.DetailsTabPage.Text = "Details";
-            this.DetailsTabPage.UseVisualStyleBackColor = true;
+            this.SelTextureZoomCombo.FormattingEnabled = true;
+            this.SelTextureZoomCombo.Items.AddRange(new object[] {
+            "Fill",
+            "100%",
+            "200%"});
+            this.SelTextureZoomCombo.Text = "Fill";
+            this.SelTextureZoomCombo.TextChanged += new System.EventHandler(this.SelTextureZoomCombo_TextChanged);
+            this.SelTextureZoomCombo.Name = "SelTextureZoomCombo";
+            this.SelTextureZoomCombo.Size = new System.Drawing.Size(80, 21);
+            this.SelTextureZoomCombo.TabIndex = 3;
+            // 
+            // DetailsViewPanel
+            // 
+            this.DetailsViewPanel.Controls.Add(this.DetailsPropertyGrid);
+            this.DetailsViewPanel.Dock = System.Windows.Forms.DockStyle.Fill;
+            this.DetailsViewPanel.Visible = false;
+            this.DetailsViewPanel.Name = "DetailsViewPanel";
+            this.DetailsViewPanel.Size = new System.Drawing.Size(584, 465);
             // 
             // DetailsPropertyGrid
             // 
-            this.DetailsPropertyGrid.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
-            | System.Windows.Forms.AnchorStyles.Left) 
-            | System.Windows.Forms.AnchorStyles.Right)));
+            this.DetailsPropertyGrid.Dock = System.Windows.Forms.DockStyle.Fill;
             this.DetailsPropertyGrid.HelpVisible = false;
-            this.DetailsPropertyGrid.Location = new System.Drawing.Point(6, 6);
             this.DetailsPropertyGrid.Name = "DetailsPropertyGrid";
-            this.DetailsPropertyGrid.Size = new System.Drawing.Size(558, 445);
+            this.DetailsPropertyGrid.Size = new System.Drawing.Size(584, 465);
             this.DetailsPropertyGrid.TabIndex = 0;
             // 
             // SaveDDSFileDialog
@@ -540,17 +497,19 @@
             this.MainToolbar.PerformLayout();
             this.MainSplitContainer.Panel1.ResumeLayout(false);
             this.MainSplitContainer.Panel2.ResumeLayout(false);
-            this.MainSplitContainer.Panel2.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)(this.MainSplitContainer)).EndInit();
             this.MainSplitContainer.ResumeLayout(false);
-            this.TextureTabControl.ResumeLayout(false);
-            this.TextureTabPage.ResumeLayout(false);
-            this.TextureTabPage.PerformLayout();
+            this.HeaderPanel.ResumeLayout(false);
+            this.HeaderPanel.PerformLayout();
+            this.NameFieldPanel.ResumeLayout(false);
+            this.NameFieldPanel.PerformLayout();
+            this.TextureViewPanel.ResumeLayout(false);
             this.SelTexturePanel.ResumeLayout(false);
             this.SelTexturePanel.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)(this.SelTexturePictureBox)).EndInit();
-            ((System.ComponentModel.ISupportInitialize)(this.SelTextureMipTrackBar)).EndInit();
-            this.DetailsTabPage.ResumeLayout(false);
+            this.BottomBarPanel.ResumeLayout(false);
+            this.BottomBarPanel.PerformLayout();
+            this.DetailsViewPanel.ResumeLayout(false);
             this.ResumeLayout(false);
             this.PerformLayout();
 
@@ -569,22 +528,22 @@
         private System.Windows.Forms.StatusStrip MainToolbar;
         private System.Windows.Forms.ToolStripStatusLabel StatusLabel;
         private System.Windows.Forms.SplitContainer MainSplitContainer;
-        private System.Windows.Forms.Label label5;
+        private System.Windows.Forms.Panel HeaderPanel;
+        private System.Windows.Forms.Label NameLabel;
+        private System.Windows.Forms.Panel NameFieldPanel;
         private System.Windows.Forms.TextBox SelTextureNameTextBox;
-        private System.Windows.Forms.TabControl TextureTabControl;
-        private System.Windows.Forms.TabPage TextureTabPage;
-        private System.Windows.Forms.Label SelTextureMipLabel;
-        private System.Windows.Forms.Label SelTextureDimensionsLabel;
-        private System.Windows.Forms.TrackBar SelTextureMipTrackBar;
-        private System.Windows.Forms.Label label4;
+        private System.Windows.Forms.Panel TextureViewPanel;
+        private System.Windows.Forms.Panel BottomBarPanel;
+        private System.Windows.Forms.Label MipLabel;
+        private System.Windows.Forms.ComboBox SelTextureMipCombo;
         private System.Windows.Forms.PictureBox SelTexturePictureBox;
-        private System.Windows.Forms.TabPage DetailsTabPage;
+        private System.Windows.Forms.Panel DetailsViewPanel;
         private WinForms.PropertyGridFix DetailsPropertyGrid;
-        private System.Windows.Forms.ListView TexturesListView;
+        private CodeWalker.WinForms.Themes.ThemeListView TexturesListView;
         private System.Windows.Forms.ColumnHeader TextureNameColumnHeader;
         private System.Windows.Forms.ColumnHeader TextureSizeColumnHeader;
         private System.Windows.Forms.Panel SelTexturePanel;
-        private System.Windows.Forms.Label label1;
+        private System.Windows.Forms.Label ZoomLabel;
         private System.Windows.Forms.ComboBox SelTextureZoomCombo;
         private System.Windows.Forms.ToolStripMenuItem FileSaveAllTexturesMenu;
         private System.Windows.Forms.SaveFileDialog SaveDDSFileDialog;
@@ -592,14 +551,15 @@
         private System.Windows.Forms.ToolStripMenuItem FileSaveMenu;
         private System.Windows.Forms.ToolStripMenuItem ToolbarSaveMenu;
         private System.Windows.Forms.ToolStripMenuItem ToolbarSaveAllTexturesMenu;
-        private System.Windows.Forms.Button ReplaceTextureButton;
-        private System.Windows.Forms.Button RemoveTextureButton;
-        private System.Windows.Forms.Button AddTextureButton;
+        private System.Windows.Forms.ToolStripButton ReplaceTextureButton;
+        private System.Windows.Forms.ToolStripButton RemoveTextureButton;
+        private System.Windows.Forms.ToolStripButton AddTextureButton;
         private System.Windows.Forms.OpenFileDialog OpenDDSFileDialog;
         private System.Windows.Forms.ToolStripMenuItem FileSaveAsMenu;
         private System.Windows.Forms.ToolStripMenuItem FileSaveTextureAsMenu;
         private System.Windows.Forms.ToolStripMenuItem ToolbarSaveAsMenu;
         private System.Windows.Forms.ToolStripMenuItem ToolbarSaveTextureAsMenu;
         private System.Windows.Forms.SaveFileDialog SaveYTDFileDialog;
+        private System.Windows.Forms.ToolStripSeparator ToolbarSeparator;
     }
 }

@@ -14,6 +14,11 @@
     </ItemGroup>
   </Target>
 
+  <!-- The default anchoring captures distances before autoscaling, which strands anchored controls at high DPI. -->
+  <ItemGroup Condition="'$(OutputType)' == 'WinExe'">
+    <RuntimeHostConfigurationOption Include="System.Windows.Forms.AnchorLayoutV2" Value="true" Trim="false" />
+  </ItemGroup>
+
   <ItemGroup Condition="'$(CodeWalkerPublish)' == 'true' and '$(MSBuildProjectName)' == 'CodeWalker'">
     <Content Include="$(MSBuildThisFileDirectory)CodeWalker.NVTT\bin\Release\*.dll" Link="%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>

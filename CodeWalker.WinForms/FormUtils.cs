@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Windows.Forms;
+using CodeWalker.WinForms.Themes;
 using WeifenLuo.WinFormsUI.Docking;
 using Point = System.Drawing.Point;
 
@@ -402,23 +403,26 @@ namespace CodeWalker
 
     public static class Prompt
     {
+        //the theme setting lives in the app, which hands it over here (see AppTheme)
+        public static Func<Theme> ThemeSource = () => Theme.Get(null);
+
         //handy utility to get a string from the user...
         public static string ShowDialog(IWin32Window owner, string text, string caption, string defaultvalue = "")
         {
-            Form prompt = new()
+            using Form prompt = new()
             {
-                Width = 450,
-                Height = 150,
                 FormBorderStyle = FormBorderStyle.FixedDialog,
                 Text = caption,
                 StartPosition = FormStartPosition.CenterParent,
                 MaximizeBox = false,
                 MinimizeBox = false
             };
-            var textLabel = new Label() { Left = 30, Top = 20, Width = 370, Height = 20, Text = text, };
-            var textBox = new TextBox() { Left = 30, Top = 40, Width = 370, Text = defaultvalue };
-            var cancel = new Button() { Text = "Cancel", Left = 230, Width = 80, Top = 70, DialogResult = DialogResult.Cancel };
-            var confirmation = new Button() { Text = "Ok", Left = 320, Width = 80, Top = 70, DialogResult = DialogResult.OK };
+            int Scaled(int value) => prompt.LogicalToDeviceUnits(value);
+            prompt.ClientSize = new Size(Scaled(434), Scaled(111));
+            var textLabel = new Label() { Left = Scaled(30), Top = Scaled(20), Width = Scaled(370), Height = Scaled(20), Text = text, };
+            var textBox = new TextBox() { Left = Scaled(30), Top = Scaled(40), Width = Scaled(370), Text = defaultvalue };
+            var cancel = new Button() { Text = "Cancel", Left = Scaled(230), Width = Scaled(80), Top = Scaled(72), Height = Scaled(26), DialogResult = DialogResult.Cancel };
+            var confirmation = new Button() { Text = "Ok", Left = Scaled(320), Width = Scaled(80), Top = Scaled(72), Height = Scaled(26), DialogResult = DialogResult.OK };
             cancel.Click += (sender, e) => { prompt.Close(); };
             confirmation.Click += (sender, e) => { prompt.Close(); };
             prompt.Controls.Add(textBox);
@@ -426,89 +430,11 @@ namespace CodeWalker
             prompt.Controls.Add(cancel);
             prompt.Controls.Add(textLabel);
             prompt.AcceptButton = confirmation;
+            ThemeStyle.Apply(prompt, ThemeSource());
 
             return prompt.ShowDialog(owner) == DialogResult.OK ? textBox.Text : "";
         }
     }
-
-
-
-
-    public static class FormTheme
-    {
-        public static void SetTheme(Control form, ThemeBase theme)
-        {
-            form.BackColor = SystemColors.Control;
-            form.ForeColor = SystemColors.ControlText;
-            var txtback = SystemColors.Window;
-            var wndback = SystemColors.Window;
-            var disback = SystemColors.Control;
-            var disfore = form.ForeColor;
-            var btnback = Color.Transparent;
-
-            if (theme is VS2015DarkTheme)
-            {
-                form.BackColor = theme.ColorPalette.MainWindowActive.Background;
-                form.ForeColor = Color.White;
-                txtback = Color.FromArgb(72, 75, 82);// form.BackColor;
-                wndback = theme.ColorPalette.MainWindowActive.Background;
-                disback = form.BackColor;// Color.FromArgb(32,32,32);
-                disfore = Color.DarkGray;
-                btnback = form.BackColor;
-            }
-
-            var allcontrols = new List<Control>();
-            RecurseControls(form, allcontrols);
-
-            foreach (var c in allcontrols)
-            {
-                if (c is TabPage)
-                {
-                    c.ForeColor = form.ForeColor;
-                    c.BackColor = wndback;
-                }
-                else if ((c is CheckedListBox) || (c is ListBox))
-                {
-                    c.ForeColor = form.ForeColor;
-                    c.BackColor = txtback;
-                }
-                else if ((c is ListView))
-                {
-                    c.ForeColor = form.ForeColor;
-                    c.BackColor = wndback;
-                }
-                else if (c is TextBox txtbox)
-                {
-                    c.ForeColor = txtbox.ReadOnly ? disfore : form.ForeColor;
-                    c.BackColor = txtbox.ReadOnly ? disback : txtback;
-                }
-                else if ((c is Button) || (c is GroupBox))
-                {
-                    c.ForeColor = form.ForeColor;
-                    c.BackColor = btnback;
-                }
-                else if (c is TreeView treeView)
-                {
-                    c.ForeColor = form.ForeColor;
-                    c.BackColor = wndback;
-                    treeView.LineColor = form.ForeColor;
-                }
-
-            }
-
-        }
-        private static void RecurseControls(Control c, List<Control> l)
-        {
-            foreach (Control cc in c.Controls)
-            {
-                l.Add(cc);
-                RecurseControls(cc, l);
-            }
-        }
-
-    }
-
-
 
 
 

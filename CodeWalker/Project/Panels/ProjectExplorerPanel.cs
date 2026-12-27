@@ -16,6 +16,8 @@ namespace CodeWalker.Project.Panels
 {
     public partial class ProjectExplorerPanel : ProjectPanel
     {
+        protected override bool ScrollsWhenSmall => false;
+
         public ProjectForm ProjectForm { get; set; }
         public ProjectFile? CurrentProjectFile { get; set; }
 
@@ -27,6 +29,7 @@ namespace CodeWalker.Project.Panels
         {
             ProjectForm = projectForm;
             InitializeComponent();
+            InitTreeStyle();
         }
 
 

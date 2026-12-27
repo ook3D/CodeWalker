@@ -46,6 +46,56 @@ public class XmlPsoParsingTests
         finally { CultureInfo.CurrentCulture = previous; }
     }
 
+    [Fact]
+    public void NullStructurePointersRoundTrip()
+    {
+        var doc = new XmlDocument();
+        doc.LoadXml("""
+            <rage__cutfCutsceneFile2>
+              <pCutsceneObjects>
+                <Item type="rage__cutfAssetManagerObject">
+                  <iObjectId value="7" />
+                  <attributeList>
+                    <UserData1 value="1" />
+                    <UserData2 value="2" />
+                  </attributeList>
+                  <cutfAttributes />
+                </Item>
+              </pCutsceneObjects>
+              <cutfAttributes />
+            </rage__cutfCutsceneFile2>
+            """);
+
+        var pso = new PsoFile();
+        pso.Load(XmlPso.GetPso(doc).Save());
+
+        var result = new XmlDocument();
+        result.LoadXml(PsoXml.GetXml(pso));
+        var item = result.SelectSingleNode("/rage__cutfCutsceneFile2/pCutsceneObjects/Item[@type='rage__cutfAssetManagerObject']");
+
+        Assert.NotNull(item);
+        Assert.Equal("7", item.SelectSingleNode("iObjectId/@value")?.Value);
+        foreach (var path in new[] { "cutfAttributes", "/rage__cutfCutsceneFile2/cutfAttributes" })
+        {
+            var attributes = Assert.IsType<XmlElement>(item.SelectSingleNode(path));
+            Assert.False(attributes.HasAttributes);
+            Assert.False(attributes.HasChildNodes);
+        }
+    }
+
+    [Fact]
+    public void UnknownTypedStructureStillThrows()
+    {
+        var doc = new XmlDocument();
+        doc.LoadXml("""
+            <rage__cutfCutsceneFile2>
+              <cutfAttributes type="not_a_real_struct"><x value="1" /></cutfAttributes>
+            </rage__cutfCutsceneFile2>
+            """);
+
+        Assert.Throws<InvalidDataException>(() => XmlPso.GetPso(doc));
+    }
+
     private static Array PreviousParser(string text, string kind)
     {
         var tokens = Regex.Split(text, @"[\s\r\n\t]").Where(s => s.Length != 0);

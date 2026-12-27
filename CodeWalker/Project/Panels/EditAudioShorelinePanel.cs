@@ -12,8 +12,10 @@ namespace CodeWalker.Project.Panels
 {
     public class EditAudioShorelinePanel : ProjectPanel
     {
+        protected override bool ScrollsWhenSmall => false;
+
         private readonly ProjectForm? projectForm;
-        private readonly TableLayoutPanel fields = new() { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, Padding = new Padding(8) };
+        private readonly TableLayoutPanel fields = new() { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2 };
         private readonly List<Action> refreshers = new();
         private readonly ErrorProvider errors;
         private readonly Timer worldRefreshTimer = new() { Interval = 100 };
@@ -24,11 +26,12 @@ namespace CodeWalker.Project.Panels
         {
             projectForm = owner;
             AutoScaleMode = AutoScaleMode.Font;
+            fields.Padding = Scaled(8, 8, 8, 8);
             errors = new ErrorProvider { ContainerControl = this, BlinkStyle = ErrorBlinkStyle.NeverBlink };
             var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
             scroll.Controls.Add(fields);
             Controls.Add(scroll);
-            fields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 200));
+            fields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, LogicalToDeviceUnits(200)));
             fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             worldRefreshTimer.Tick += (_, _) =>
             {
@@ -50,19 +53,25 @@ namespace CodeWalker.Project.Panels
             base.Dispose(disposing);
         }
 
+        //this panel is built in code, so autoscaling never sees these sizes.
+        private Padding Scaled(int left, int top, int right, int bottom)
+        {
+            return new Padding(LogicalToDeviceUnits(left), LogicalToDeviceUnits(top), LogicalToDeviceUnits(right), LogicalToDeviceUnits(bottom));
+        }
+
         private void AddRow(string label, Control control)
         {
             int row = fields.RowCount++;
             fields.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            fields.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 6, 3, 6) }, 0, row);
+            fields.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left, Margin = Scaled(3, 6, 3, 6) }, 0, row);
             control.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            control.Margin = new Padding(3, 4, 22, 4);
+            control.Margin = Scaled(3, 4, 22, 4);
             fields.Controls.Add(control, 1, row);
         }
 
         private void AddHeading(string text)
         {
-            var label = new Label { Text = text, AutoSize = true, Font = new Font(Font, FontStyle.Bold), Margin = new Padding(3, 12, 3, 6) };
+            var label = new Label { Text = text, AutoSize = true, Font = new Font(Font, FontStyle.Bold), Margin = Scaled(3, 12, 3, 6) };
             int row = fields.RowCount++;
             fields.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             fields.Controls.Add(label, 0, row);
@@ -102,7 +111,7 @@ namespace CodeWalker.Project.Panels
 
         private NumericUpDown AddNumber(string name, string label, Func<decimal> read, Action<decimal>? write, int decimals = 6, decimal min = -1000000000000m, decimal max = 1000000000000m)
         {
-            var number = new NumericUpDown { Name = name, DecimalPlaces = decimals, Minimum = min, Maximum = max, Increment = decimals == 0 ? 1 : 0.1m, Width = 220 };
+            var number = new NumericUpDown { Name = name, DecimalPlaces = decimals, Minimum = min, Maximum = max, Increment = decimals == 0 ? 1 : 0.1m, Width = LogicalToDeviceUnits(220) };
             AddRow(label, number);
             refreshers.Add(() => number.Value = Math.Clamp(read(), min, max));
             number.ValueChanged += (_, _) => { if (!populating && write != null) Commit(() => write(number.Value)); };
@@ -347,7 +356,7 @@ namespace CodeWalker.Project.Panels
                 if (record != null) { BuildPosition(); BuildSettings(); }
                 else if (item is Dat151ShoreLineList list)
                 {
-                    var members = new ListBox { Height = 250 };
+                    var members = new ListBox { Height = LogicalToDeviceUnits(250) };
                     foreach (var hash in list.ShoreLines) members.Items.Add(hash.ToString());
                     AddRow("Shorelines (double-click)", members);
                     members.DoubleClick += (_, _) =>

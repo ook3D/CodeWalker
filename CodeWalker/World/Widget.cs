@@ -51,7 +51,7 @@ namespace CodeWalker.World
 
         protected float GetWorldSize(float pxsize, float dist, Camera cam)
         {
-            float sssize = pxsize / cam.Height;
+            float sssize = pxsize * cam.DpiScale / cam.Height;
             float size = sssize * dist;
             if (cam.IsMapView || cam.IsOrthographic)
             {

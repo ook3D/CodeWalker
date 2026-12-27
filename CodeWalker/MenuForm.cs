@@ -22,6 +22,7 @@ public partial class MenuForm : Form
         public MenuForm()
         {
             InitializeComponent();
+            AppTheme.Apply(this);
         }
 
         private void MainForm_Load(object sender, EventArgs e)
@@ -36,43 +37,43 @@ public partial class MenuForm : Form
         private void RPFExplorerButton_Click(object sender, EventArgs e)
         {
             ExploreForm f = new();
-            f.Show(this);
+            f.ShowOver(this);
         }
 
         private void RPFBrowserButton_Click(object sender, EventArgs e)
         {
             BrowseForm f = new();
-            f.Show(this);
+            f.ShowOver(this);
         }
 
         private void ExtractScriptsButton_Click(object sender, EventArgs e)
         {
             ExtractScriptsForm f = new();
-            f.Show(this);
+            f.ShowOver(this);
         }
 
         private void ExtractTexturesButton_Click(object sender, EventArgs e)
         {
             ExtractTexForm f = new();
-            f.Show(this);
+            f.ShowOver(this);
         }
 
         private void ExtractRawFilesButton_Click(object sender, EventArgs e)
         {
             ExtractRawForm f = new();
-            f.Show(this);
+            f.ShowOver(this);
         }
 
         private void ExtractShadersButton_Click(object sender, EventArgs e)
         {
             ExtractShadersForm f = new();
-            f.Show(this);
+            f.ShowOver(this);
         }
 
         private void BinarySearchButton_Click(object sender, EventArgs e)
         {
             BinarySearchForm f = new();
-            f.Show(this);
+            f.ShowOver(this);
         }
 
         private void WorldButton_Click(object sender, EventArgs e)
@@ -115,30 +116,30 @@ public partial class MenuForm : Form
         private void AboutButton_Click(object sender, EventArgs e)
         {
             AboutForm f = new();
-            f.Show(this);
+            f.ShowOver(this);
         }
 
         private void JenkGenButton_Click(object sender, EventArgs e)
         {
             JenkGenForm f = new();
-            f.Show(this);
+            f.ShowOver(this);
         }
 
         private void JenkIndButton_Click(object sender, EventArgs e)
         {
             JenkIndForm f = new();
-            f.Show(this);
+            f.ShowOver(this);
         }
 
         private void ExtractKeysButton_Click(object sender, EventArgs e)
         {
             ExtractKeysForm f = new();
-            f.Show(this);
+            f.ShowOver(this);
         }
 
         private void ProjectButton_Click(object sender, EventArgs e)
         {
             Project.ProjectForm? f = new(null);
-            f.Show(this);
+            f.ShowOver(this);
         }
     }

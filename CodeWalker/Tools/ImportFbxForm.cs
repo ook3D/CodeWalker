@@ -19,6 +19,8 @@ namespace CodeWalker.Tools
         public ImportFbxForm()
         {
             InitializeComponent();
+            AppTheme.Apply(this);
+            StartPosition = FormStartPosition.CenterParent; //over whichever window opened it
             DialogResult = DialogResult.Cancel;
             OutputTypeCombo.Text = "YDR";
         }

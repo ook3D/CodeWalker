@@ -23,6 +23,7 @@ namespace CodeWalker.Tools
         public ExtractScriptsForm()
         {
             InitializeComponent();
+            AppTheme.Apply(this);
         }
 
         private void ExtractForm_Load(object sender, EventArgs e)

@@ -1,4 +1,5 @@
-﻿using Microsoft.Win32;
+﻿using CodeWalker.WinForms.Themes;
+using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -25,6 +26,7 @@ namespace CodeWalker.ModManager
         public SelectFolderForm(SettingsFile settings)
         {
             InitializeComponent();
+            ThemeStyle.Apply(this, CodeWalker.WinForms.Themes.Theme.Get(null));
             Settings = settings;
             SelectedFolder = Settings.GameFolder;
             IsGen9 = Settings.IsGen9;

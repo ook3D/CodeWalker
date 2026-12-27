@@ -30,7 +30,7 @@
         {
             System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(YvrForm));
             this.CloseButton = new System.Windows.Forms.Button();
-            this.MainListView = new System.Windows.Forms.ListView();
+            this.MainListView = new CodeWalker.WinForms.Themes.ThemeListView();
             this.PosXColumn = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
             this.PosYColumn = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
             this.PosZColumn = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
@@ -225,7 +225,7 @@
         #endregion
 
         private System.Windows.Forms.Button CloseButton;
-        private System.Windows.Forms.ListView MainListView;
+        private CodeWalker.WinForms.Themes.ThemeListView MainListView;
         private System.Windows.Forms.ColumnHeader PosXColumn;
         private System.Windows.Forms.ColumnHeader PosYColumn;
         private System.Windows.Forms.ColumnHeader PosZColumn;

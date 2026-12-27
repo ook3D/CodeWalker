@@ -22,6 +22,7 @@ namespace CodeWalker.Utils
         public SelectFolderForm()
         {
             InitializeComponent();
+            AppTheme.Apply(this);
             SelectedFolder = GTAFolder.CurrentGTAFolder;
             IsGen9 = GTAFolder.IsGen9;
         }

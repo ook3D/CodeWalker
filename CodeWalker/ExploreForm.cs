@@ -17,7 +17,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Xml;
-using WeifenLuo.WinFormsUI.Docking;
 
 namespace CodeWalker
 {
@@ -53,8 +52,6 @@ namespace CodeWalker
 
         public bool EditMode { get; private set; } = false;
 
-        public ThemeBase? Theme { get; private set; }
-
 
         public ExploreForm()
         {
@@ -63,14 +60,16 @@ namespace CodeWalker
             {
                 var viewer = new ModelForm(this);
                 viewer.EnableWeaponViewer();
-                viewer.Show(this);
+                viewer.ShowOver(this);
             });
 
-            SetTheme(Settings.Default.ExplorerWindowTheme, false);
+            InitExplorerStyle();
+            ApplyExplorerTheme(); //before the tree is filled: the first theme recreates its handle
 
             ShowMainListViewPathColumn(false);
 
             LoadSettings();
+            UpdateEmptyText();
 
             GTAFolder.UpdateEnhancedFormTitle(this);
         }
@@ -89,69 +88,11 @@ namespace CodeWalker
             }
         }
 
-        private void SetTheme(string themestr, bool changing = true)
+        private void SetTheme(string themestr)
         {
-            //string configFile = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "DockPanel.temp.config");
-            //MainDockPanel.SaveAsXml(configFile);
-            //CloseAllContents();
-
-            foreach (ToolStripMenuItem menu in ViewThemeMenu.DropDownItems)
-            {
-                menu.Checked = false;
-            }
-
-            Theme = null;
-            var version = VisualStudioToolStripExtender.VsVersion.Vs2015;
-
-            switch (themestr)
-            {
-                default:
-                case "Windows":
-                    //Theme = new VS2005Theme();
-                    ViewThemeWindowsMenu.Checked = true;
-                    version = VisualStudioToolStripExtender.VsVersion.Unknown;
-                    if (changing)
-                    {
-                        MessageBox.Show("Please reopen RPF Explorer to change back to Windows theme.");
-                    }
-                    break;
-                case "Blue":
-                    Theme = new VS2015BlueTheme();
-                    ViewThemeBlueMenu.Checked = true;
-                    break;
-                case "Light":
-                    Theme = new VS2015LightTheme();
-                    ViewThemeLightMenu.Checked = true;
-                    break;
-                case "Dark":
-                    Theme = new VS2015DarkTheme();
-                    ViewThemeDarkMenu.Checked = true;
-                    break;
-            }
-
-            if (changing)
-            {
-                Settings.Default.ExplorerWindowTheme = themestr;
-                Settings.Default.Save();
-            }
-
-
-            //Theme.Extender.FloatWindowFactory = new ExplorerFloatWindowFactory();
-            //MainDockPanel.Theme = Theme;
-
-            if (Theme != null)
-            {
-                VSExtender.SetStyle(MainMenu, version, Theme);
-                VSExtender.SetStyle(MainToolbar, version, Theme);
-                VSExtender.SetStyle(MainStatusBar, version, Theme);
-
-                FormTheme.SetTheme(this, Theme);
-
-                MainSplitContainer.BackColor = Theme.ColorPalette.MainWindowActive.Background;
-            }
-
-
-            //if (File.Exists(configFile)) MainDockPanel.LoadFromXml(configFile, m_deserializeDockContent);
+            Settings.Default.RPFExplorerTheme = themestr;
+            Settings.Default.Save();
+            ApplyExplorerTheme();
         }
 
         private void LoadSettings()
@@ -685,6 +626,7 @@ namespace CodeWalker
             SearchButton.Checked = false;
             SearchFilterButton.Checked = false;
             EditModeButton.Enabled = true;
+            UpdateEmptyText();
         }
 
         public void GoUp(MainTreeFolder? toFolder = null)
@@ -766,9 +708,7 @@ namespace CodeWalker
         }
         private void UpdateSelectionUI()
         {
-            var ic = MainListView.VirtualListSize;
             var sc = MainListView.SelectedIndices.Count;
-            var str = ic.ToString() + " item" + ((ic != 1) ? "s" : "") + " shown";
             bool isitem = false;
             bool isfile = false;
             bool issearch = CurrentFolder?.IsSearchResults ?? false;
@@ -780,18 +720,12 @@ namespace CodeWalker
 
             if (sc != 0)
             {
-                long bc = 0;
                 if (CurrentFiles != null)
                 {
                     foreach (int idx in MainListView.SelectedIndices)
                     {
                         if ((idx < 0) || (idx >= CurrentFiles.Count)) continue;
                         var file = CurrentFiles[idx];
-                        if ((file.Folder == null) || (file.Folder.RpfFile != null))
-                        {
-                            bc += file.FileSize;
-                        }
-
                         isitem = true;
                         isfile = isfile || (file.Folder == null);
                         canview = canview || CanViewFile(file);
@@ -799,13 +733,10 @@ namespace CodeWalker
                         canedit = EditMode && !issearch;
                     }
                 }
-                str += ", " + sc.ToString() + " selected";
-                if (bc > 0)
-                {
-                    str += ", " + TextUtil.GetBytesReadable(bc);
-                }
             }
-            UpdateStatus(str);
+            UpdateCountText();
+            UpdateEmptyText();
+            UpdateStatus(""); //a message is done with once the list or the selection changes
 
 
 
@@ -1132,6 +1063,8 @@ namespace CodeWalker
                     EditModeButton.Enabled = false;
                     MainTreeView.Nodes.Clear();
                     MainListView.VirtualListSize = 0; //also clear the list view...
+                    CountLabel.Text = "";
+                    UpdateEmptyText();
                 }
             }
             catch (ObjectDisposedException) { }
@@ -1146,8 +1079,7 @@ namespace CodeWalker
                 }
                 else
                 {
-                    int imgIndex = 1; //FOLDER imageIndex
-                    if (string.IsNullOrEmpty(f.Path)) imgIndex = 0; //ROOT imageIndex
+                    int imgIndex = GetTreeImageIndex(f);
                     var rn = MainTreeView.Nodes.Add(f.Path, f.Name, imgIndex, imgIndex);
                     rn.ToolTipText = f.FullPath;
                     rn.Tag = f;
@@ -1155,6 +1087,12 @@ namespace CodeWalker
                 }
             }
             catch (ObjectDisposedException) { }
+        }
+        private static int GetTreeImageIndex(MainTreeFolder f)
+        {
+            if (f.RpfFile != null) return 3; //RPF FILE imageIndex
+            if (string.IsNullOrEmpty(f.Path)) return 0; //ROOT imageIndex
+            return 1; //FOLDER imageIndex
         }
         private void AddMainTreeViewNode(MainTreeFolder f)
         {
@@ -1186,8 +1124,7 @@ namespace CodeWalker
         }
         private void RecurseAddMainTreeViewNodes(MainTreeFolder f, TreeNode? parent)
         {
-            int imgIndex = 1; //FOLDER imageIndex
-            if (f.RpfFile != null) imgIndex = 3; //RPF FILE imageIndex
+            int imgIndex = GetTreeImageIndex(f);
 
             var nc = (parent != null) ? parent.Nodes : MainTreeView.Nodes;
 
@@ -1246,6 +1183,7 @@ namespace CodeWalker
                         EnableEditMode(true, false);
                     }
                     FirstRefreshed = true;
+                    UpdateEmptyText();
                 }
             }
             catch (ObjectDisposedException) { }
@@ -1398,6 +1336,8 @@ namespace CodeWalker
             }
 
             MainListView.VirtualListSize = CurrentFiles.Count;
+            UpdateCountText();
+            UpdateEmptyText();
         }
         private void EnsureImportedRpf(RpfFileEntry? entry, RpfDirectoryEntry parentrpffldr)
         {
@@ -1519,12 +1459,18 @@ namespace CodeWalker
             bool visible = (MainPathColumnHeader.Width > 0);
             if (show && !visible)
             {
+                ColumnsAdjusting = true;
                 MainPathColumnHeader.Width = PreviousPathColumnWidth;
+                ColumnsAdjusting = false;
+                FitMainListColumns();
             }
             else if (!show && visible)
             {
                 PreviousPathColumnWidth = MainPathColumnHeader.Width;
+                ColumnsAdjusting = true;
                 MainPathColumnHeader.Width = 0;
+                ColumnsAdjusting = false;
+                FitMainListColumns();
                 if (SortColumnIndex == 4)//path col
                 {
                     SortMainListView(0, SortDirection);//switch sort to name col
@@ -1549,6 +1495,7 @@ namespace CodeWalker
             SearchButton.Checked = false;
             SearchGlobalButton.Checked = true;
             SearchFilterButton.Checked = false;
+            UpdateSearchPlaceholder();
 
             SearchResults = new MainTreeFolder();
             SearchResults.Name = "Search Results: " + text;
@@ -1569,6 +1516,7 @@ namespace CodeWalker
             //Task.Run(() =>
             //{
                 Searching = true;
+                UpdateEmptyText();
 
             Cursor = Cursors.WaitCursor;
 
@@ -1589,6 +1537,8 @@ namespace CodeWalker
                 {
                     UpdateStatus("Search aborted. " + resultcount.ToString() + " items found.");
                 }
+                UpdateCountText();
+                UpdateEmptyText();
 
             Cursor = Cursors.Default;
 
@@ -1603,6 +1553,7 @@ namespace CodeWalker
             SearchButton.Image = SearchFilterButton.Image;
             SearchButton.Text = SearchFilterButton.Text;
             SearchButton.Checked = SearchFilterButton.Checked;
+            UpdateSearchPlaceholder();
 
             FilterUpdate();
         }
@@ -1993,6 +1944,7 @@ namespace CodeWalker
         private void ViewHex(string name, string path, byte[] data)
         {
             HexForm f = new();
+            f.CentreOn(this);
             f.Show();
             f.LoadData(name, path, data);
         }
@@ -2000,6 +1952,7 @@ namespace CodeWalker
         {
             string xml = Encoding.UTF8.GetString(data);
             XmlForm f = new(this);
+            f.CentreOn(this);
             f.Show();
             f.LoadXml(name, path, xml, e);
         }
@@ -2007,6 +1960,7 @@ namespace CodeWalker
         {
             string txt = Encoding.UTF8.GetString(data);
             TextForm f = new(this);
+            f.CentreOn(this);
             f.Show();
             f.LoadText(name, path, txt, e);
         }
@@ -2014,6 +1968,7 @@ namespace CodeWalker
         {
             var ytd = RpfFile.GetFile<YtdFile>(e, data);
             YtdForm f = new(this);
+            f.CentreOn(this);
             f.Show();
             f.LoadYtd(ytd);
         }
@@ -2021,6 +1976,7 @@ namespace CodeWalker
         {
             var ymt = RpfFile.GetFile<YmtFile>(e, data);
             MetaForm f = new(this);
+            f.CentreOn(this);
             f.Show();
             f.LoadMeta(ymt);
         }
@@ -2028,6 +1984,7 @@ namespace CodeWalker
         {
             var ymf = RpfFile.GetFile<YmfFile>(e, data);
             MetaForm f = new(this);
+            f.CentreOn(this);
             f.Show();
             f.LoadMeta(ymf);
         }
@@ -2035,6 +1992,7 @@ namespace CodeWalker
         {
             var ymap = RpfFile.GetFile<YmapFile>(e, data);
             MetaForm f = new(this);
+            f.CentreOn(this);
             f.Show();
             f.LoadMeta(ymap);
         }
@@ -2042,6 +2000,7 @@ namespace CodeWalker
         {
             var ytyp = RpfFile.GetFile<YtypFile>(e, data);
             MetaForm f = new(this);
+            f.CentreOn(this);
             f.Show();
             f.LoadMeta(ytyp);
         }
@@ -2049,6 +2008,7 @@ namespace CodeWalker
         {
             var pso = RpfFile.GetFile<JPsoFile>(e, data);
             MetaForm f = new(this);
+            f.CentreOn(this);
             f.Show();
             f.LoadMeta(pso);
         }
@@ -2057,6 +2017,7 @@ namespace CodeWalker
             var nl = e?.NameLower ?? "";
             var fe = Path.GetExtension(nl);
             ModelForm f = new(this);
+            f.CentreOn(this);
             f.Show();
             switch (fe)
             {
@@ -2090,6 +2051,7 @@ namespace CodeWalker
         {
             var cut = RpfFile.GetFile<CutFile>(e, data);
             MetaForm f = new(this);
+            f.CentreOn(this);
             f.Show();
             f.LoadMeta(cut);
         }
@@ -2097,6 +2059,7 @@ namespace CodeWalker
         {
             var awc = RpfFile.GetFile<AwcFile>(e, data);
             AwcForm f = new();
+            f.CentreOn(this);
             f.Show();
             f.LoadAwc(awc);
         }
@@ -2104,6 +2067,7 @@ namespace CodeWalker
         {
             var gxt = RpfFile.GetFile<Gxt2File>(e, data);
             TextForm f = new(this);
+            f.CentreOn(this);
             f.Show();
             f.LoadGxt2(name, path, gxt);
         }
@@ -2111,6 +2075,7 @@ namespace CodeWalker
         {
             var rel = RpfFile.GetFile<RelFile>(e, data);
             RelForm f = new(this);
+            f.CentreOn(this);
             f.Show();
             f.LoadRel(rel);
         }
@@ -2118,6 +2083,7 @@ namespace CodeWalker
         {
             var fxc = RpfFile.GetFile<FxcFile>(e, data);
             FxcForm f = new();
+            f.CentreOn(this);
             f.Show();
             f.LoadFxc(fxc);
         }
@@ -2125,6 +2091,7 @@ namespace CodeWalker
         {
             var ywr = RpfFile.GetFile<YwrFile>(e, data);
             YwrForm f = new();
+            f.CentreOn(this);
             f.Show();
             f.LoadYwr(ywr);
         }
@@ -2132,6 +2099,7 @@ namespace CodeWalker
         {
             var yvr = RpfFile.GetFile<YvrFile>(e, data);
             YvrForm f = new();
+            f.CentreOn(this);
             f.Show();
             f.LoadYvr(yvr);
         }
@@ -2139,6 +2107,7 @@ namespace CodeWalker
         {
             var ycd = RpfFile.GetFile<YcdFile>(e, data);
             YcdForm f = new();
+            f.CentreOn(this);
             f.Show();
             f.LoadYcd(ycd);
         }
@@ -2146,6 +2115,7 @@ namespace CodeWalker
         {
             var ynd = RpfFile.GetFile<YndFile>(e, data);
             MetaForm f = new(this);
+            f.CentreOn(this);
             f.Show();
             f.LoadMeta(ynd);
         }
@@ -2153,6 +2123,7 @@ namespace CodeWalker
         {
             var yed = RpfFile.GetFile<YedFile>(e, data);
             MetaForm f = new(this);
+            f.CentreOn(this);
             f.Show();
             f.LoadMeta(yed);
         }
@@ -2160,6 +2131,7 @@ namespace CodeWalker
         {
             var yld = RpfFile.GetFile<YldFile>(e, data);
             MetaForm f = new(this);
+            f.CentreOn(this);
             f.Show();
             f.LoadMeta(yld);
         }
@@ -2167,6 +2139,7 @@ namespace CodeWalker
         {
             var yfd = RpfFile.GetFile<YfdFile>(e, data);
             MetaForm f = new(this);
+            f.CentreOn(this);
             f.Show();
             f.LoadMeta(yfd);
         }
@@ -2174,6 +2147,7 @@ namespace CodeWalker
         {
             var cachedat = RpfFile.GetFile<CacheDatFile>(e, data);
             MetaForm f = new(this);
+            f.CentreOn(this);
             f.Show();
             f.LoadMeta(cachedat);
         }
@@ -2181,6 +2155,7 @@ namespace CodeWalker
         {
             var heightmap = RpfFile.GetFile<HeightmapFile>(e, data);
             MetaForm f = new(this);
+            f.CentreOn(this);
             f.Show();
             f.LoadMeta(heightmap);
         }
@@ -2189,6 +2164,7 @@ namespace CodeWalker
         {
             var audiosectors = RpfFile.GetFile<AudioWorldSectorsFile>(e, data);
             MetaForm f = new MetaForm(this);
+            f.CentreOn(this);
             f.Show();
             f.LoadMeta(audiosectors);
         }
@@ -2196,12 +2172,14 @@ namespace CodeWalker
         {
             var mrf = RpfFile.GetFile<MrfFile>(e, data);
             ModelForm f = new(this);
+            f.CentreOn(this);
             f.Show();
             f.LoadMrf(mrf);
         }
         private void ViewNametable(string name, string path, byte[] data, RpfFileEntry e)
         {
             TextForm f = new(this);
+            f.CentreOn(this);
             f.Show();
             f.LoadNametable(name, path, data, e);
         }
@@ -2209,6 +2187,7 @@ namespace CodeWalker
         {
             var dlf = RpfFile.GetFile<DistantLightsFile>(e, data);
             GenericForm f = new(this);
+            f.CentreOn(this);
             f.Show();
             f.LoadFile(dlf, dlf.RpfFileEntry);
         }
@@ -2216,6 +2195,7 @@ namespace CodeWalker
         {
             var ypdb = RpfFile.GetFile<YpdbFile>(e, data);
             MetaForm f = new(this);
+            f.CentreOn(this);
             f.Show();
             f.LoadMeta(ypdb);
         }
@@ -2392,16 +2372,10 @@ namespace CodeWalker
             var show = EditMode && !mods && !extn && !srch && (!fsys || game);
             //enhanced's onigiri folder takes loose files, not copies of base rpfs, so copying an rpf into it does nothing
             var copy = show && (CurrentFolder?.RpfFolder != null) && !GTAFolder.IsGen9;
-            var gap = 3;
-            var bot = MainListView.Bottom;
 
-            EditModeBaseWarningPanel.Top = gap;
-            EditModeModsWarningPanel.Top = gap;
             EditModeModsWarningPanel.Visible = false;
+            EditModeBaseWarningPanel.Visible = show;
             CopyToModsFolderButton.Visible = copy;
-
-            MainListView.Top = show ? EditModeBaseWarningPanel.Bottom + gap : gap;
-            MainListView.Height = bot - MainListView.Top;
         }
 
         private void CopyToModsFolder()
@@ -3774,6 +3748,7 @@ namespace CodeWalker
             closeButton.Click += (sender, e) => { form.Close(); };
             recursiveCheckbox.Click += (sender, e) => { updateSizeLabels(false); };
             form.FormClosing += (s, e) => { e.Cancel = inProgress; };
+            form.ScaleFromLogicalUnits();
             form.ShowDialog(this);
             RefreshMainListView();
         }
@@ -3909,6 +3884,8 @@ namespace CodeWalker
         {
 
             MainListView.View = v;
+            MainListView.UpdateImageList();
+            FitMainListColumns();
 
             foreach (var item in ViewMenu.DropDownItems)
             {
@@ -3992,6 +3969,7 @@ namespace CodeWalker
         private void ExploreForm_Load(object sender, EventArgs e)
         {
             StartupTimer.Mark("ExploreForm_Load start");
+            UpdateFoldersHeaderHeight(); //the column header exists now
             Init();
         }
 
@@ -4755,16 +4733,6 @@ namespace CodeWalker
             SetTheme("Windows");
         }
 
-        private void ViewThemeBlueMenu_Click(object sender, EventArgs e)
-        {
-            SetTheme("Blue");
-        }
-
-        private void ViewThemeLightMenu_Click(object sender, EventArgs e)
-        {
-            SetTheme("Light");
-        }
-
         private void ViewThemeDarkMenu_Click(object sender, EventArgs e)
         {
             SetTheme("Dark");
@@ -4773,37 +4741,37 @@ namespace CodeWalker
         private void ToolsRpfBrowserMenu_Click(object sender, EventArgs e)
         {
             BrowseForm f = new();
-            f.Show(this);
+            f.ShowOver(this);
         }
 
         private void ToolsBinSearchMenu_Click(object sender, EventArgs e)
         {
             BinarySearchForm f = new(GetFileCache());
-            f.Show(this);
+            f.ShowOver(this);
         }
 
         private void ToolsAudioExplorerMenu_Click(object sender, EventArgs e)
         {
             AudioExplorerForm f = new(GetFileCache());
-            f.Show(this);
+            f.ShowOver(this);
         }
 
         private void ToolsJenkGenMenu_Click(object sender, EventArgs e)
         {
             JenkGenForm f = new();
-            f.Show(this);
+            f.ShowOver(this);
         }
 
         private void ToolsJenkIndMenu_Click(object sender, EventArgs e)
         {
             JenkIndForm f = new(GetFileCache());
-            f.Show(this);
+            f.ShowOver(this);
         }
 
         private void ToolsAssetConverterMenu_Click(object sender, EventArgs e)
         {
             ConvertAssetsForm f = new();
-            f.Show(this);
+            f.ShowOver(this);
         }
 
         private void OptionsStartInEditModeMenu_Click(object sender, EventArgs e)

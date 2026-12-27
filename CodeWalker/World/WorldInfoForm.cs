@@ -1,4 +1,5 @@
 ﻿using CodeWalker.GameFiles;
+using CodeWalker.WinForms.Themes;
 using CodeWalker.Rendering;
 using CodeWalker.Utils;
 using SharpDX;
@@ -31,6 +32,11 @@ namespace CodeWalker.World
         {
             WorldForm = worldForm;
             InitializeComponent();
+            AppTheme.Apply(this);
+            if (AppTheme.Current is DarkTheme)
+            {
+                SelDrawableTexturePictureBox.BackColor = AppTheme.Current.HeaderBack; //the designed grey glares on dark
+            }
 
             //SelectionModeComboBox.SelectedIndex = 0;
         }

@@ -33,10 +33,10 @@
             System.Windows.Forms.ListViewGroup listViewGroup2 = new System.Windows.Forms.ListViewGroup("Animations", System.Windows.Forms.HorizontalAlignment.Left);
             System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(YcdForm));
             this.splitContainer1 = new System.Windows.Forms.SplitContainer();
-            this.MainListView = new System.Windows.Forms.ListView();
+            this.MainListView = new CodeWalker.Forms.GroupedListView();
             this.columnHeader1 = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
             this.MainPropertyGrid = new CodeWalker.WinForms.ReadOnlyPropertyGrid();
-            this.MainTabControl = new System.Windows.Forms.TabControl();
+            this.MainTabControl = new CodeWalker.Forms.FlushTabControl();
             this.DetailsTabPage = new System.Windows.Forms.TabPage();
             this.XmlTabPage = new System.Windows.Forms.TabPage();
             this.XmlTextBox = new FastColoredTextBoxNS.FastColoredTextBox();
@@ -209,10 +209,10 @@
 
         #endregion
         private System.Windows.Forms.SplitContainer splitContainer1;
-        private System.Windows.Forms.ListView MainListView;
+        private CodeWalker.Forms.GroupedListView MainListView;
         private System.Windows.Forms.ColumnHeader columnHeader1;
         private WinForms.ReadOnlyPropertyGrid MainPropertyGrid;
-        private System.Windows.Forms.TabControl MainTabControl;
+        private CodeWalker.Forms.FlushTabControl MainTabControl;
         private System.Windows.Forms.TabPage DetailsTabPage;
         private System.Windows.Forms.TabPage XmlTabPage;
         private FastColoredTextBoxNS.FastColoredTextBox XmlTextBox;

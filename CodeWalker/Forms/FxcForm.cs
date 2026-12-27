@@ -33,6 +33,7 @@ namespace CodeWalker.Forms
         public FxcForm()
         {
             InitializeComponent();
+            ApplyViewerStyle(AppTheme.Current);
         }
 
 

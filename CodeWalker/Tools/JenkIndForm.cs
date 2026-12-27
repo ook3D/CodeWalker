@@ -22,6 +22,7 @@ namespace CodeWalker.Tools
         public JenkIndForm(GameFileCache? gameFileCache = null)
         {
             InitializeComponent();
+            AppTheme.Apply(this);
 
             if (GlobalText.FullIndexBuilt)
             {

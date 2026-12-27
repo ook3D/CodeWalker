@@ -429,6 +429,12 @@ public sealed partial class Settings
         set => SettingsManager.SetString(nameof(ExplorerWindowTheme), value);
     }
 
+    public string RPFExplorerTheme
+    {
+        get => SettingsManager.GetString(nameof(RPFExplorerTheme), "Dark");
+        set => SettingsManager.SetString(nameof(RPFExplorerTheme), value);
+    }
+
     public bool Deferred
     {
         get => SettingsManager.GetBool(nameof(Deferred), true);

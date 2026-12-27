@@ -30,7 +30,7 @@
         {
             this.components = new System.ComponentModel.Container();
             System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(AwcForm));
-            this.MainTabControl = new System.Windows.Forms.TabControl();
+            this.MainTabControl = new CodeWalker.Forms.FlushTabControl();
             this.PlayerTabPage = new System.Windows.Forms.TabPage();
             this.LabelInfo = new System.Windows.Forms.Label();
             this.LabelTime = new System.Windows.Forms.Label();
@@ -40,7 +40,7 @@
             this.PrevButton = new System.Windows.Forms.Button();
             this.NextButton = new System.Windows.Forms.Button();
             this.PlayButton = new System.Windows.Forms.Button();
-            this.PlayListView = new System.Windows.Forms.ListView();
+            this.PlayListView = new CodeWalker.WinForms.Themes.ThemeListView();
             this.PlaylistNameHeader = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
             this.PlaylistTypeHeader = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
             this.PlaylistLengthHeader = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
@@ -382,11 +382,11 @@
 
         #endregion
 
-        private System.Windows.Forms.TabControl MainTabControl;
+        private CodeWalker.Forms.FlushTabControl MainTabControl;
         private System.Windows.Forms.TabPage PlayerTabPage;
         private System.Windows.Forms.TabPage DetailsTabPage;
         private WinForms.PropertyGridFix DetailsPropertyGrid;
-        private System.Windows.Forms.ListView PlayListView;
+        private CodeWalker.WinForms.Themes.ThemeListView PlayListView;
         private System.Windows.Forms.ColumnHeader PlaylistNameHeader;
         private System.Windows.Forms.ColumnHeader PlaylistTypeHeader;
         private System.Windows.Forms.ColumnHeader PlaylistLengthHeader;

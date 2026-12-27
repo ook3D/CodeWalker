@@ -28,6 +28,7 @@ namespace CodeWalker.Forms
         public ModelLightForm(ModelForm modelForm)
         {
             InitializeComponent();
+            ApplyLightStyle(AppTheme.Current);
 
             ModelForm = modelForm;
         }

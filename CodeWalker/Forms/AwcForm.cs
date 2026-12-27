@@ -37,6 +37,7 @@ namespace CodeWalker.Forms
         public AwcForm()
         {
             InitializeComponent();
+            ApplyViewerStyle(AppTheme.Current);
         }
 
         private void UpdateFormTitle()

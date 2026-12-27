@@ -41,6 +41,7 @@ namespace CodeWalker.Forms
 
             MainListView.ContextMenuStrip = new ContextMenuStrip();
             MainListView.ContextMenuStrip.Items.Add(new ToolStripMenuItem("Export to openFormats (.onim)...", null, ExportOnim_Click));
+            ApplyViewerStyle(AppTheme.Current);
         }
 
         private void ExportOnim_Click(object? sender, EventArgs e)

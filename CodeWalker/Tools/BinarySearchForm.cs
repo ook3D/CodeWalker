@@ -29,6 +29,7 @@ namespace CodeWalker.Tools
             FileCache = cache;
             RpfMan = cache?.RpfMan;
             InitializeComponent();
+            AppTheme.Apply(this);
         }
 
         private void BinarySearchForm_Load(object sender, EventArgs e)

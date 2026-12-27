@@ -18,5 +18,6 @@ namespace CodeWalker.Project.Panels
             InitializeComponent();
         }
 
+        protected override bool ScrollsWhenSmall => false; //its text wraps to the width it is given
     }
 }

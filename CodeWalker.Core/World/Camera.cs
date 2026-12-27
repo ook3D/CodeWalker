@@ -19,6 +19,7 @@ public class Camera(float smoothness, float sensitivity, float fov)
     public float ZoomTargetTime = 2.0f;
     public float ZoomVelocity = 0.0f;
     public float ZoomSpeed = 0.1f;
+    public float DpiScale = 1.0f; //render pixels per 96 DPI pixel, for things sized on screen
     public float Width = 1920.0f;
     public float Height = 1080.0f;
     public float FieldOfView = fov;

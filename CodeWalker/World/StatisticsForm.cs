@@ -18,6 +18,7 @@ namespace CodeWalker.World
         {
             worldForm = wf;
             InitializeComponent();
+            AppTheme.Apply(this);
         }
 
         private void DoneButton_Click(object sender, EventArgs e)

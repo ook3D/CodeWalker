@@ -22,6 +22,9 @@ namespace CodeWalker.Forms
         public ModelMatForm(ModelForm modelForm)
         {
             InitializeComponent();
+            AppTheme.Apply(this);
+            ModelsTreeView.BorderStyle = BorderStyle.None;
+            ModelsTreeView.ItemHeight = LogicalToDeviceUnits(25);
 
             ModelForm = modelForm;
 
@@ -152,7 +155,8 @@ namespace CodeWalker.Forms
             tmpPanel.Location = new System.Drawing.Point(0, 0);
             tmpPanel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
-            var w = MaterialPropertiesPanel.Width - 140;
+            var w = MaterialPropertiesPanel.Width - LogicalToDeviceUnits(140);
+            var rowHeight = LogicalToDeviceUnits(25);
 
             var h = pl.NameHashes;
             var p = pl.Entries;
@@ -162,17 +166,17 @@ namespace CodeWalker.Forms
                 var parm = pl.Entries[ip];
                 var data = parm?.Data;
 
-                tmpPanel.Height += 25;
+                tmpPanel.Height += rowHeight;
 
                 var l = new Label();
                 l.AutoSize = true;
-                l.Location = new System.Drawing.Point(5, 5 + ip * 25);
+                l.Location = new System.Drawing.Point(LogicalToDeviceUnits(5), LogicalToDeviceUnits(5) + ip * rowHeight);
                 l.Text = hash.ToString();
                 tmpPanel.Controls.Add(l);
 
                 var t = new TextBox();
-                t.Size = new Size(w, 20);
-                t.Location = new System.Drawing.Point(130, 2 + ip * 25);
+                t.Size = new Size(w, LogicalToDeviceUnits(20));
+                t.Location = new System.Drawing.Point(LogicalToDeviceUnits(130), LogicalToDeviceUnits(2) + ip * rowHeight);
                 t.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
                 t.Tag = parm;
                 tmpPanel.Controls.Add(t);

@@ -25,6 +25,7 @@ namespace CodeWalker.Forms
         public TextureImportForm()
         {
             InitializeComponent();
+            AppTheme.Apply(this);
         }
 
         public TextureImportForm(string imagePath) : this()
@@ -160,7 +161,7 @@ namespace CodeWalker.Forms
 
             // FileNameLabel
             this.FileNameLabel.AutoSize = true;
-            this.FileNameLabel.Location = new System.Drawing.Point(300, 12);
+            this.FileNameLabel.Location = new System.Drawing.Point(310, 12);
             this.FileNameLabel.Name = "FileNameLabel";
             this.FileNameLabel.Size = new System.Drawing.Size(40, 15);
             this.FileNameLabel.Text = "-";
@@ -174,7 +175,7 @@ namespace CodeWalker.Forms
 
             // DimensionsLabel
             this.DimensionsLabel.AutoSize = true;
-            this.DimensionsLabel.Location = new System.Drawing.Point(300, 32);
+            this.DimensionsLabel.Location = new System.Drawing.Point(310, 32);
             this.DimensionsLabel.Name = "DimensionsLabel";
             this.DimensionsLabel.Size = new System.Drawing.Size(40, 15);
             this.DimensionsLabel.Text = "-";
@@ -188,7 +189,7 @@ namespace CodeWalker.Forms
 
             // HasAlphaLabel
             this.HasAlphaLabel.AutoSize = true;
-            this.HasAlphaLabel.Location = new System.Drawing.Point(300, 52);
+            this.HasAlphaLabel.Location = new System.Drawing.Point(310, 52);
             this.HasAlphaLabel.Name = "HasAlphaLabel";
             this.HasAlphaLabel.Size = new System.Drawing.Size(40, 15);
             this.HasAlphaLabel.Text = "-";
@@ -204,7 +205,7 @@ namespace CodeWalker.Forms
             this.FormatComboBox.DropDownStyle = ComboBoxStyle.DropDownList;
             this.FormatComboBox.Location = new System.Drawing.Point(230, 108);
             this.FormatComboBox.Name = "FormatComboBox";
-            this.FormatComboBox.Size = new System.Drawing.Size(200, 23);
+            this.FormatComboBox.Size = new System.Drawing.Size(220, 23);
             this.FormatComboBox.Items.AddRange(new object[] {
                 "DXT1 (BC1) - RGB, no alpha",
                 "DXT1a (BC1) - RGB, 1-bit alpha",
@@ -228,7 +229,7 @@ namespace CodeWalker.Forms
             this.QualityComboBox.DropDownStyle = ComboBoxStyle.DropDownList;
             this.QualityComboBox.Location = new System.Drawing.Point(230, 158);
             this.QualityComboBox.Name = "QualityComboBox";
-            this.QualityComboBox.Size = new System.Drawing.Size(200, 23);
+            this.QualityComboBox.Size = new System.Drawing.Size(220, 23);
             this.QualityComboBox.Items.AddRange(new object[] {
                 "Fastest",
                 "Normal",
@@ -273,7 +274,7 @@ namespace CodeWalker.Forms
             this.CancelImportButton.UseVisualStyleBackColor = true;
 
             // ImportButton
-            this.ImportButton.Location = new System.Drawing.Point(340, 267);
+            this.ImportButton.Location = new System.Drawing.Point(360, 267);
             this.ImportButton.Name = "ImportButton";
             this.ImportButton.Size = new System.Drawing.Size(90, 30);
             this.ImportButton.Text = "Import";
@@ -285,7 +286,7 @@ namespace CodeWalker.Forms
             this.AutoScaleDimensions = new System.Drawing.SizeF(7F, 15F);
             this.AutoScaleMode = AutoScaleMode.Font;
             this.CancelButton = this.CancelImportButton;
-            this.ClientSize = new System.Drawing.Size(450, 312);
+            this.ClientSize = new System.Drawing.Size(462, 312);
             this.Controls.Add(this.ImportButton);
             this.Controls.Add(this.CancelImportButton);
             this.Controls.Add(this.UseCudaCheckBox);

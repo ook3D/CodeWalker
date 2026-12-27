@@ -28,6 +28,14 @@ namespace CodeWalker.Project.Panels
             InitializeComponent();
         }
 
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            //AnchorLayoutV2 strands this box a width to the right of its column at high DPI
+            ScenarioChainUnk1UpDown.Left = ScenarioChainRemoveEdgeButton.Left;
+            ScenarioChainUnk1UpDown.Top = label138.Top + ((label138.Height - ScenarioChainUnk1UpDown.Height) / 2);
+        }
+
         public void SetScenarioNode(ScenarioNode node)
         {
             CurrentScenarioNode = node;

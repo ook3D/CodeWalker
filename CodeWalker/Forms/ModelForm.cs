@@ -185,6 +185,7 @@ namespace CodeWalker.Forms
         public ModelForm(ExploreForm? ExpForm = null)
         {
             InitializeComponent();
+            ApplyModelStyle(AppTheme.Current);
 
             exploreForm = ExpForm;
 
@@ -906,7 +907,7 @@ namespace CodeWalker.Forms
             PopulateMrfTree();
 
             ToolsPanel.Visible = true;
-            ToolsPanel.Width = Math.Max(ToolsPanel.Width, 520);
+            ToolsPanel.Width = Math.Max(ToolsPanel.Width, LogicalToDeviceUnits(520));
             if (MrfTabPage != null) ToolsTabControl.SelectedTab = MrfTabPage;
 
             var initial = mrf.FindPreviewClip(mrf.RootState);
@@ -1069,7 +1070,10 @@ namespace CodeWalker.Forms
             layout.Controls.Add(split, 0, 3);
             layout.Controls.Add(MrfStatusLabel, 0, 4);
             MrfTabPage.Controls.Add(layout);
+            MrfTabPage.ScaleFromLogicalUnits();
             ToolsTabControl.TabPages.Insert(1, MrfTabPage);
+            StyleModelTree(MrfTreeView);
+            MrfBlendClipLabel.ForeColor = AppTheme.Current.TextDim; //after the tab is styled
         }
 
         private string GetDefaultMrfPreviewModel()
@@ -1160,7 +1164,8 @@ namespace CodeWalker.Forms
 
         private static Button MakeMrfStateStepButton(string text, ComboBox comboBox, int step)
         {
-            var button = new Button { Text = text, Width = 30, Height = comboBox.Height };
+            //the combo is already font sized, and the tab gets scaled as a whole afterwards
+            var button = new Button { Text = text, Width = 30, Height = comboBox.Height * 96 / comboBox.DeviceDpi };
             button.Click += (_, _) =>
             {
                 if (comboBox.Items.Count == 0) return;
@@ -1839,11 +1844,9 @@ namespace CodeWalker.Forms
             ParticlesTabPage = new TabPage();
             ParticlesTabPage.Text = "Particles";
             ParticlesTabPage.UseVisualStyleBackColor = true;
-            ParticlesTabPage.BackColor = System.Drawing.SystemColors.ControlDarkDark;
 
             var effectLabel = new Label();
             effectLabel.AutoSize = true;
-            effectLabel.ForeColor = System.Drawing.SystemColors.ControlLightLight;
             effectLabel.Location = new System.Drawing.Point(6, 9);
             effectLabel.Text = "Effect:";
 
@@ -1867,7 +1870,6 @@ namespace CodeWalker.Forms
 
             var speedLabel = new Label();
             speedLabel.AutoSize = true;
-            speedLabel.ForeColor = System.Drawing.SystemColors.ControlLightLight;
             speedLabel.Location = new System.Drawing.Point(6, 90);
             speedLabel.Text = "Speed:";
 
@@ -1882,7 +1884,6 @@ namespace CodeWalker.Forms
 
             ParticleStatsLabel = new Label();
             ParticleStatsLabel.AutoSize = true;
-            ParticleStatsLabel.ForeColor = System.Drawing.SystemColors.ControlLightLight;
             ParticleStatsLabel.Location = new System.Drawing.Point(6, 140);
             ParticleStatsLabel.Text = "Particles: 0";
 
@@ -1893,6 +1894,9 @@ namespace CodeWalker.Forms
             ParticlesTabPage.Controls.Add(speedLabel);
             ParticlesTabPage.Controls.Add(ParticleSpeedTrackBar);
             ParticlesTabPage.Controls.Add(ParticleStatsLabel);
+
+            ParticlesTabPage.ScaleFromLogicalUnits();
+            AppTheme.Apply(ParticlesTabPage); //before the slider has a handle, or its first paint is unthemed
 
             ToolsTabControl.TabPages.Add(ParticlesTabPage);
         }
@@ -2610,7 +2614,7 @@ namespace CodeWalker.Forms
                     materialForm.LoadModels(dict);
                 }
 
-                materialForm.Show(this);
+                materialForm.ShowOver(this);
             }
             else
             {
@@ -2642,7 +2646,7 @@ namespace CodeWalker.Forms
             if (td != null)
             {
                 YtdForm? f = new(null, this);
-                f.Show(this);
+                f.ShowOver(this);
                 f.LoadTexDict(td, fileName);
             }
             else
@@ -2692,7 +2696,7 @@ namespace CodeWalker.Forms
 
                 editingLights = true;
                 Widget.Visible = true;
-                lightForm.Show(this);
+                lightForm.ShowOver(this);
             }
             else
             {
@@ -3215,7 +3219,7 @@ namespace CodeWalker.Forms
                 else if (Renderer.controltimeofday)
                 {
                     float tod = Renderer.timeofday;
-                    tod += (dx - dy) / 30.0f;
+                    tod += (dx - dy) / (30.0f * Renderer.DpiScale);
                     while (tod >= 24.0f) tod -= 24.0f;
                     while (tod < 0.0f) tod += 24.0f;
                     timecycle.SetTime(tod);

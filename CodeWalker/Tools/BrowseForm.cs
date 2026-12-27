@@ -1,4 +1,5 @@
 ﻿using CodeWalker.GameFiles;
+using CodeWalker.WinForms.Themes;
 using CodeWalker.Properties;
 using CodeWalker.Utils;
 using System;
@@ -38,6 +39,11 @@ namespace CodeWalker.Tools
         public BrowseForm()
         {
             InitializeComponent();
+            AppTheme.Apply(this);
+            if (AppTheme.Current is DarkTheme)
+            {
+                SelTexturePictureBox.BackColor = AppTheme.Current.HeaderBack; //the designed grey glares on dark
+            }
         }
 
         private void BrowseForm_Load(object sender, EventArgs e)

@@ -2,6 +2,7 @@
 using CodeWalker.Project.Panels;
 using CodeWalker.Properties;
 using CodeWalker.Utils;
+using CodeWalker.WinForms.Themes;
 using CodeWalker.World;
 using SharpDX;
 using System;
@@ -127,7 +128,8 @@ namespace CodeWalker.Project
 
             InitializeComponent();
 
-            SetTheme(Settings.Default.ProjectWindowTheme, false);
+            SetTheme(Settings.Default.RPFExplorerTheme, false);
+            MainDockPanel.DefaultFloatWindowSize = LogicalToDeviceUnits(new Size(300, 300));
             ShowDefaultPanels();
 
 
@@ -204,44 +206,25 @@ namespace CodeWalker.Project
             PreviewPanel = null;
 
 
-            foreach (ToolStripMenuItem menu in ViewThemeMenu.DropDownItems)
-            {
-                menu.Checked = false;
-            }
-
-
-            switch (themestr)
-            {
-                default:
-                case "Blue":
-                    Theme = new VS2015BlueTheme();
-                    ViewThemeBlueMenu.Checked = true;
-                    break;
-                case "Light":
-                    Theme = new VS2015LightTheme();
-                    ViewThemeLightMenu.Checked = true;
-                    break;
-                case "Dark":
-                    Theme = new VS2015DarkTheme();
-                    ViewThemeDarkMenu.Checked = true;
-                    break;
-            }
+            var windows = string.Equals(themestr, "Windows", StringComparison.OrdinalIgnoreCase);
+            themestr = windows ? "Windows" : "Dark";
+            ViewThemeWindowsMenu.Checked = windows;
+            ViewThemeDarkMenu.Checked = !windows;
 
             if (changing)
             {
-                Settings.Default.ProjectWindowTheme = themestr;
+                Settings.Default.RPFExplorerTheme = themestr;
                 Settings.Default.Save();
             }
 
 
-            Theme.Extender.FloatWindowFactory = new ProjectFloatWindowFactory();
+            var theme = CodeWalker.WinForms.Themes.Theme.Get(themestr);
+            Theme = DockTheme.Create(theme);
+            Theme.Extender.FloatWindowFactory = new ProjectFloatWindowFactory(theme);
 
             MainDockPanel.Theme = Theme;
 
-            var version = VisualStudioToolStripExtender.VsVersion.Vs2015;
-            VSExtender.SetStyle(MainMenu, version, Theme);
-            VSExtender.SetStyle(MainToolbar, version, Theme);
-            //VSExtender.SetStyle(MainStatusBar, version, theme);
+            ApplyProjectStyle(theme);
 
 
             //if (File.Exists(configFile)) MainDockPanel.LoadFromXml(configFile, m_deserializeDockContent);
@@ -282,7 +265,7 @@ namespace CodeWalker.Project
                 ProjectExplorer = new ProjectExplorerPanel(this);
                 ProjectExplorer.OnItemSelected += ProjectExplorer_OnItemSelected;
                 ProjectExplorer.OnItemActivated += ProjectExplorer_OnItemActivated;
-                ProjectExplorer.SetTheme(Theme);
+                AppTheme.Apply(ProjectExplorer);
                 ProjectExplorer.Show(MainDockPanel, DockState.DockLeft);
             }
             else
@@ -305,7 +288,7 @@ namespace CodeWalker.Project
             {
                 var panel = createFunc();
                 panel.HideOnClose = true;
-                panel.SetTheme(Theme);
+                AppTheme.Apply(panel);
                 panel.Show(MainDockPanel, DockState.Document);
                 updateAction?.Invoke(panel);
                 if (PreviewPanel != null)
@@ -9892,13 +9875,9 @@ namespace CodeWalker.Project
         {
             ShowProjectExplorer();
         }
-        private void ViewThemeBlueMenu_Click(object sender, EventArgs e)
+        private void ViewThemeWindowsMenu_Click(object sender, EventArgs e)
         {
-            SetTheme("Blue");
-        }
-        private void ViewThemeLightMenu_Click(object sender, EventArgs e)
-        {
-            SetTheme("Light");
+            SetTheme("Windows");
         }
         private void ViewThemeDarkMenu_Click(object sender, EventArgs e)
         {

@@ -15,6 +15,7 @@ namespace CodeWalker.Utils
         public TextInputForm()
         {
             InitializeComponent();
+            AppTheme.Apply(this);
             DialogResult = DialogResult.Cancel;
         }
 

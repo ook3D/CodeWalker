@@ -15,6 +15,7 @@ namespace CodeWalker.Tools
         public AboutForm()
         {
             InitializeComponent();
+            AppTheme.Apply(this);
         }
 
         private void OkButton_Click(object sender, EventArgs e)

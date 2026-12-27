@@ -65,6 +65,7 @@ namespace CodeWalker.Forms
             exploreForm = owner;
 
             InitializeComponent();
+            ApplyViewerStyle(AppTheme.Current);
         }
 
 

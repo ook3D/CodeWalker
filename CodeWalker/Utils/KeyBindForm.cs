@@ -30,6 +30,7 @@ namespace CodeWalker.Utils
         public KeyBindForm()
         {
             InitializeComponent();
+            AppTheme.Apply(this);
             KeyLabel.Text = "";
             DialogResult = DialogResult.Cancel;
         }

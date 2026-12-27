@@ -779,7 +779,7 @@
             this.MiloEntitySetsListBox.FormattingEnabled = true;
             this.MiloEntitySetsListBox.Location = new System.Drawing.Point(103, 128);
             this.MiloEntitySetsListBox.Name = "MiloEntitySetsListBox";
-            this.MiloEntitySetsListBox.Size = new System.Drawing.Size(434, 319);
+            this.MiloEntitySetsListBox.Size = new System.Drawing.Size(434, 270);
             this.MiloEntitySetsListBox.TabIndex = 4;
             this.MiloEntitySetsListBox.ItemCheck += new System.Windows.Forms.ItemCheckEventHandler(this.MiloEntitySetsListBox_ItemCheck);
             // 

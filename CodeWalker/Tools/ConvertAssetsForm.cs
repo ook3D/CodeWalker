@@ -17,6 +17,7 @@ namespace CodeWalker.Tools
         public ConvertAssetsForm()
         {
             InitializeComponent();
+            AppTheme.Apply(this);
         }
 
         private void SelectFolder(TextBox tb)

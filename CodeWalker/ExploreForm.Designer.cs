@@ -66,8 +66,6 @@
             this.toolStripSeparator11 = new System.Windows.Forms.ToolStripSeparator();
             this.ViewThemeMenu = new System.Windows.Forms.ToolStripMenuItem();
             this.ViewThemeWindowsMenu = new System.Windows.Forms.ToolStripMenuItem();
-            this.ViewThemeBlueMenu = new System.Windows.Forms.ToolStripMenuItem();
-            this.ViewThemeLightMenu = new System.Windows.Forms.ToolStripMenuItem();
             this.ViewThemeDarkMenu = new System.Windows.Forms.ToolStripMenuItem();
             this.ToolsMenu = new System.Windows.Forms.ToolStripMenuItem();
             this.ToolsBinSearchMenu = new System.Windows.Forms.ToolStripMenuItem();
@@ -102,20 +100,19 @@
             this.SearchFilterButton = new System.Windows.Forms.ToolStripMenuItem();
             this.MainStatusBar = new System.Windows.Forms.StatusStrip();
             this.StatusLabel = new System.Windows.Forms.ToolStripStatusLabel();
-            this.FileImageList16 = new System.Windows.Forms.ImageList(this.components);
             this.MainSplitContainer = new System.Windows.Forms.SplitContainer();
-            this.MainTreeView = new System.Windows.Forms.TreeView();
-            this.MainListView = new System.Windows.Forms.ListView();
+            this.MainTreeView = new CodeWalker.WinForms.Themes.ThemeTreeView();
+            this.MainListView = new CodeWalker.WinForms.Themes.ThemeListView();
             this.MainNameColumnHeader = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
             this.MainTypeColumnHeader = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
             this.MainSizeColumnHeader = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
             this.MainAttrColumnHeader = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
             this.MainPathColumnHeader = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
-            this.EditModeBaseWarningPanel = new System.Windows.Forms.Panel();
+            this.EditModeBaseWarningPanel = new CodeWalker.WinForms.Themes.ThemeIgnorePanel();
             this.CopyToModsFolderButton = new System.Windows.Forms.Button();
             this.pictureBox1 = new System.Windows.Forms.PictureBox();
             this.label1 = new System.Windows.Forms.Label();
-            this.EditModeModsWarningPanel = new System.Windows.Forms.Panel();
+            this.EditModeModsWarningPanel = new CodeWalker.WinForms.Themes.ThemeIgnorePanel();
             this.pictureBox2 = new System.Windows.Forms.PictureBox();
             this.label2 = new System.Windows.Forms.Label();
             this.ListContextMenu = new System.Windows.Forms.ContextMenuStrip(this.components);
@@ -161,7 +158,6 @@
             this.SaveFileDialog = new System.Windows.Forms.SaveFileDialog();
             this.OpenFileDialog = new System.Windows.Forms.OpenFileDialog();
             this.FolderBrowserDialog = new System.Windows.Forms.FolderBrowserDialog();
-            this.VSExtender = new WeifenLuo.WinFormsUI.Docking.VisualStudioToolStripExtender(this.components);
             this.MainMenu.SuspendLayout();
             this.MainToolbar.SuspendLayout();
             this.MainStatusBar.SuspendLayout();
@@ -471,36 +467,18 @@
             // ViewThemeMenu
             // 
             this.ViewThemeMenu.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
-            this.ViewThemeWindowsMenu,
-            this.ViewThemeBlueMenu,
-            this.ViewThemeLightMenu,
-            this.ViewThemeDarkMenu});
+            this.ViewThemeDarkMenu,
+            this.ViewThemeWindowsMenu});
             this.ViewThemeMenu.Name = "ViewThemeMenu";
             this.ViewThemeMenu.Size = new System.Drawing.Size(134, 22);
             this.ViewThemeMenu.Text = "Theme";
             // 
             // ViewThemeWindowsMenu
             // 
-            this.ViewThemeWindowsMenu.Checked = true;
-            this.ViewThemeWindowsMenu.CheckState = System.Windows.Forms.CheckState.Checked;
             this.ViewThemeWindowsMenu.Name = "ViewThemeWindowsMenu";
             this.ViewThemeWindowsMenu.Size = new System.Drawing.Size(123, 22);
             this.ViewThemeWindowsMenu.Text = "Windows";
             this.ViewThemeWindowsMenu.Click += new System.EventHandler(this.ViewThemeWindowsMenu_Click);
-            // 
-            // ViewThemeBlueMenu
-            // 
-            this.ViewThemeBlueMenu.Name = "ViewThemeBlueMenu";
-            this.ViewThemeBlueMenu.Size = new System.Drawing.Size(123, 22);
-            this.ViewThemeBlueMenu.Text = "Blue";
-            this.ViewThemeBlueMenu.Click += new System.EventHandler(this.ViewThemeBlueMenu_Click);
-            // 
-            // ViewThemeLightMenu
-            // 
-            this.ViewThemeLightMenu.Name = "ViewThemeLightMenu";
-            this.ViewThemeLightMenu.Size = new System.Drawing.Size(123, 22);
-            this.ViewThemeLightMenu.Text = "Light";
-            this.ViewThemeLightMenu.Click += new System.EventHandler(this.ViewThemeLightMenu_Click);
             // 
             // ViewThemeDarkMenu
             // 
@@ -810,35 +788,6 @@
             this.StatusLabel.Text = "Initialising...";
             this.StatusLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             // 
-            // FileImageList16
-            // 
-            this.FileImageList16.ImageStream = ((System.Windows.Forms.ImageListStreamer)(resources.GetObject("FileImageList16.ImageStream")));
-            this.FileImageList16.TransparentColor = System.Drawing.Color.Transparent;
-            this.FileImageList16.Images.SetKeyName(0, "CW16.ico");
-            this.FileImageList16.Images.SetKeyName(1, "Folder_16x16.png");
-            this.FileImageList16.Images.SetKeyName(2, "FolderOpen_16x16_72.png");
-            this.FileImageList16.Images.SetKeyName(3, "OrganizerHS.png");
-            this.FileImageList16.Images.SetKeyName(4, "document_16xLG.png");
-            this.FileImageList16.Images.SetKeyName(5, "Textfile_818_16x.png");
-            this.FileImageList16.Images.SetKeyName(6, "XMLFile_828_16x.png");
-            this.FileImageList16.Images.SetKeyName(7, "ImageMapFile(map)_459.png");
-            this.FileImageList16.Images.SetKeyName(8, "ChangeNodeURLfromFile_358.png");
-            this.FileImageList16.Images.SetKeyName(9, "ID_FILE_PAGE_SETUP.png");
-            this.FileImageList16.Images.SetKeyName(10, "WindowsForm_817_16x.png");
-            this.FileImageList16.Images.SetKeyName(11, "ASCube_16xLG.png");
-            this.FileImageList16.Images.SetKeyName(12, "3DScene_16x.png");
-            this.FileImageList16.Images.SetKeyName(13, "script_16xLG.png");
-            this.FileImageList16.Images.SetKeyName(14, "manifest_16xLG.png");
-            this.FileImageList16.Images.SetKeyName(15, "filmstrip_16xLG.png");
-            this.FileImageList16.Images.SetKeyName(16, "resource_16xLG.png");
-            this.FileImageList16.Images.SetKeyName(17, "CanvasElement_10701.png");
-            this.FileImageList16.Images.SetKeyName(18, "animation_16xLG.png");
-            this.FileImageList16.Images.SetKeyName(19, "Assembly_6212.png");
-            this.FileImageList16.Images.SetKeyName(20, "Library_6213.png");
-            this.FileImageList16.Images.SetKeyName(21, "process_16xLG.png");
-            this.FileImageList16.Images.SetKeyName(22, "Soundfile_461.png");
-            this.FileImageList16.Images.SetKeyName(23, "AudioPlayback_AudioDRMSupport.png");
-            // 
             // MainSplitContainer
             // 
             this.MainSplitContainer.Dock = System.Windows.Forms.DockStyle.Fill;
@@ -868,8 +817,6 @@
             this.MainTreeView.FullRowSelect = true;
             this.MainTreeView.HideSelection = false;
             this.MainTreeView.ImageIndex = 0;
-            this.MainTreeView.ImageList = this.FileImageList16;
-            this.MainTreeView.ItemHeight = 20;
             this.MainTreeView.Location = new System.Drawing.Point(3, 3);
             this.MainTreeView.Name = "MainTreeView";
             this.MainTreeView.SelectedImageIndex = 0;
@@ -899,7 +846,6 @@
             this.MainListView.Name = "MainListView";
             this.MainListView.ShowItemToolTips = true;
             this.MainListView.Size = new System.Drawing.Size(559, 513);
-            this.MainListView.SmallImageList = this.FileImageList16;
             this.MainListView.TabIndex = 0;
             this.MainListView.UseCompatibleStateImageBehavior = false;
             this.MainListView.View = System.Windows.Forms.View.Details;
@@ -1344,10 +1290,6 @@
             // 
             this.OpenFileDialog.Multiselect = true;
             // 
-            // VSExtender
-            // 
-            this.VSExtender.DefaultRenderer = null;
-            // 
             // ExploreForm
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
@@ -1395,7 +1337,6 @@
         private System.Windows.Forms.ToolStrip MainToolbar;
         private System.Windows.Forms.StatusStrip MainStatusBar;
         private System.Windows.Forms.ToolStripStatusLabel StatusLabel;
-        private System.Windows.Forms.ImageList FileImageList16;
         private System.Windows.Forms.ToolStripSplitButton BackButton;
         private System.Windows.Forms.ToolStripSplitButton ForwardButton;
         private System.Windows.Forms.ToolStripSplitButton UpButton;
@@ -1404,8 +1345,8 @@
         private System.Windows.Forms.ToolStripSeparator toolStripSeparator1;
         private System.Windows.Forms.ToolStripTextBox SearchTextBox;
         private System.Windows.Forms.SplitContainer MainSplitContainer;
-        private System.Windows.Forms.TreeView MainTreeView;
-        private System.Windows.Forms.ListView MainListView;
+        private CodeWalker.WinForms.Themes.ThemeTreeView MainTreeView;
+        private CodeWalker.WinForms.Themes.ThemeListView MainListView;
         private System.Windows.Forms.ColumnHeader MainNameColumnHeader;
         private System.Windows.Forms.ColumnHeader MainTypeColumnHeader;
         private System.Windows.Forms.ColumnHeader MainSizeColumnHeader;
@@ -1481,20 +1422,17 @@
         private System.Windows.Forms.ToolStripMenuItem ListContextNewRpfArchiveMenu;
         private System.Windows.Forms.ToolStripSeparator toolStripSeparator10;
         private System.Windows.Forms.ToolStripButton EditModeButton;
-        private System.Windows.Forms.Panel EditModeBaseWarningPanel;
+        private CodeWalker.WinForms.Themes.ThemeIgnorePanel EditModeBaseWarningPanel;
         private System.Windows.Forms.PictureBox pictureBox1;
         private System.Windows.Forms.Label label1;
-        private System.Windows.Forms.Panel EditModeModsWarningPanel;
+        private CodeWalker.WinForms.Themes.ThemeIgnorePanel EditModeModsWarningPanel;
         private System.Windows.Forms.PictureBox pictureBox2;
         private System.Windows.Forms.Label label2;
         private System.Windows.Forms.ToolStripMenuItem ListContextDefragmentMenu;
         private System.Windows.Forms.ToolStripSeparator ListContextDefragmentSeparator;
         private System.Windows.Forms.ToolStripSeparator toolStripSeparator11;
         private System.Windows.Forms.ToolStripMenuItem ViewThemeMenu;
-        private System.Windows.Forms.ToolStripMenuItem ViewThemeBlueMenu;
-        private System.Windows.Forms.ToolStripMenuItem ViewThemeLightMenu;
         private System.Windows.Forms.ToolStripMenuItem ViewThemeDarkMenu;
-        private WeifenLuo.WinFormsUI.Docking.VisualStudioToolStripExtender VSExtender;
         private System.Windows.Forms.ToolStripMenuItem ViewThemeWindowsMenu;
         private System.Windows.Forms.ToolStripMenuItem ListContextImportFbxMenu;
         private System.Windows.Forms.ToolStripMenuItem EditImportFbxMenu;

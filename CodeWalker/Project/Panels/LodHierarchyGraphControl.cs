@@ -112,9 +112,9 @@ namespace CodeWalker.Project.Panels
         public LodHierarchyGraphControl()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
-            BackColor = Color.FromArgb(42, 42, 46);
-            NodeFont = new Font("Segoe UI", 8.0f);
-            NodeBoldFont = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+            BackColor = Color.FromArgb(42, 42, 42);
+            NodeFont = new Font("Segoe UI", 8.0f * 96.0f / 72.0f, GraphicsUnit.Pixel);
+            NodeBoldFont = new Font("Segoe UI", 8.5f * 96.0f / 72.0f, FontStyle.Bold, GraphicsUnit.Pixel);
         }
 
         protected override void Dispose(bool disposing)
@@ -415,12 +415,12 @@ namespace CodeWalker.Project.Panels
             float gw = Math.Max(maxx - minx, 1.0f);
             float gh = Math.Max(maxy - miny, 1.0f);
             float margin = 40.0f;
-            float zx = (Width - margin * 2) / gw;
-            float zy = (Height - margin * 2) / gh;
+            float zx = (ViewWidth - margin * 2) / gw;
+            float zy = (ViewHeight - margin * 2) / gh;
             Zoom = Math.Max(MinZoom, Math.Min(Math.Min(zx, zy), 1.0f));
             Pan = new PointF(
-                (Width * 0.5f) - ((minx + maxx) * 0.5f * Zoom),
-                (Height * 0.5f) - ((miny + maxy) * 0.5f * Zoom));
+                (ViewWidth * 0.5f) - ((minx + maxx) * 0.5f * Zoom),
+                (ViewHeight * 0.5f) - ((miny + maxy) * 0.5f * Zoom));
             Invalidate();
         }
 
@@ -429,15 +429,31 @@ namespace CodeWalker.Project.Panels
             if ((ent == null) || !NodeLookup.TryGetValue(ent, out var node)) return;
             if (Zoom < 0.5f) Zoom = 1.0f;
             Pan = new PointF(
-                (Width * 0.5f) - (node.X * Zoom),
-                (Height * 0.5f) - ((node.Y + NodeHeight * 0.5f) * Zoom));
+                (ViewWidth * 0.5f) - (node.X * Zoom),
+                (ViewHeight * 0.5f) - ((node.Y + NodeHeight * 0.5f) * Zoom));
             Invalidate();
         }
 
 
+        private float DpiScale
+        {
+            get { return DeviceDpi / 96.0f; }
+        }
+
+        //view size and Pan are in 96 DPI pixels.
+        private float ViewWidth
+        {
+            get { return Width / DpiScale; }
+        }
+
+        private float ViewHeight
+        {
+            get { return Height / DpiScale; }
+        }
+
         private PointF ScreenToGraph(Point p)
         {
-            return new PointF((p.X - Pan.X) / Zoom, (p.Y - Pan.Y) / Zoom);
+            return new PointF(((p.X / DpiScale) - Pan.X) / Zoom, ((p.Y / DpiScale) - Pan.Y) / Zoom);
         }
 
         private GraphNode? HitTest(Point p)
@@ -485,6 +501,7 @@ namespace CodeWalker.Project.Panels
         {
             var g = e.Graphics;
             g.Clear(BackColor);
+            g.ScaleTransform(DpiScale, DpiScale); //everything below is in 96 DPI pixels
 
             //detail level by zoom: 2 = full text, 1 = title only, 0 = plain boxes.
             int detail = (Zoom >= 0.45f) ? 2 : ((Zoom >= 0.22f) ? 1 : 0);
@@ -492,7 +509,7 @@ namespace CodeWalker.Project.Panels
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
 
             //visible area in graph space, for culling.
-            var vis = new RectangleF(-Pan.X / Zoom, -Pan.Y / Zoom, Width / Zoom, Height / Zoom);
+            var vis = new RectangleF(-Pan.X / Zoom, -Pan.Y / Zoom, ViewWidth / Zoom, ViewHeight / Zoom);
             vis.Inflate(NodeWidth, NodeHeight);
 
             var state = g.Save();
@@ -754,7 +771,7 @@ namespace CodeWalker.Project.Panels
         {
             if (Panning)
             {
-                Pan = new PointF(Pan.X + (e.X - LastMousePos.X), Pan.Y + (e.Y - LastMousePos.Y));
+                Pan = new PointF(Pan.X + ((e.X - LastMousePos.X) / DpiScale), Pan.Y + ((e.Y - LastMousePos.Y) / DpiScale));
                 LastMousePos = e.Location;
                 MouseMoved = true;
                 UserNavigated = true;
@@ -913,9 +930,11 @@ namespace CodeWalker.Project.Panels
             Zoom = Math.Max(MinZoom, Math.Min(Zoom * factor, MaxZoom));
             UserNavigated = true;
             //zoom around the cursor position.
+            float x = e.X / DpiScale;
+            float y = e.Y / DpiScale;
             Pan = new PointF(
-                e.X - ((e.X - Pan.X) / oldzoom) * Zoom,
-                e.Y - ((e.Y - Pan.Y) / oldzoom) * Zoom);
+                x - ((x - Pan.X) / oldzoom) * Zoom,
+                y - ((y - Pan.Y) / oldzoom) * Zoom);
             Invalidate();
             base.OnMouseWheel(e);
         }

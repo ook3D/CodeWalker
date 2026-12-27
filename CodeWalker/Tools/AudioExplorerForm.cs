@@ -1,4 +1,5 @@
 ﻿using CodeWalker.GameFiles;
+using CodeWalker.WinForms.Themes;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -23,6 +24,7 @@ namespace CodeWalker.Tools
         {
             GameFileCache = gfc;
             InitializeComponent();
+            AppTheme.Apply(this); //before the tree is filled
             SetupTreeViewStyling();
             LoadDropDowns();
         }
@@ -212,19 +214,29 @@ namespace CodeWalker.Tools
             }
         }
 
+        //the node type colours were picked for a white tree
+        private static Color ReadableColor(Color color, Theme theme)
+        {
+            if (!(theme is DarkTheme)) return color;
+            if ((color.R == color.G) && (color.G == color.B)) return theme.Fore;
+            return Color.FromArgb(Lighten(color.R), Lighten(color.G), Lighten(color.B));
+            static int Lighten(int value) => value + ((255 - value) * 45 / 100);
+        }
+
         private void SetupTreeViewStyling()
         {
             HierarchyTreeView.DrawMode = TreeViewDrawMode.OwnerDrawText;
             HierarchyTreeView.DrawNode += HierarchyTreeView_DrawNode;
-            HierarchyTreeView.BackColor = Color.FromArgb(252, 252, 252); // Very light gray background
-            HierarchyTreeView.LineColor = Color.FromArgb(200, 200, 200); // Subtle line color
-            HierarchyTreeView.BorderStyle = BorderStyle.FixedSingle;
+            var theme = AppTheme.Current;
+            HierarchyTreeView.BackColor = theme.RowBack;
+            HierarchyTreeView.LineColor = theme.HeaderLine;
+            HierarchyTreeView.BorderStyle = BorderStyle.None;
             HierarchyTreeView.ShowLines = true;
             HierarchyTreeView.ShowPlusMinus = true;
             HierarchyTreeView.ShowRootLines = true;
-            HierarchyTreeView.ItemHeight = 26;
-            HierarchyTreeView.Indent = 28;
-            HierarchyTreeView.Font = new Font("Segoe UI", 8.25F, FontStyle.Regular);
+            HierarchyTreeView.ItemHeight = LogicalToDeviceUnits(26);
+            HierarchyTreeView.Indent = LogicalToDeviceUnits(28);
+            HierarchyTreeView.Font = new Font("Segoe UI", 9F, FontStyle.Regular);
             
             
             HierarchyTreeView.ShowNodeToolTips = true;
@@ -256,35 +268,38 @@ namespace CodeWalker.Tools
             
             var adjustedBounds = new Rectangle(bounds.X, bounds.Y, bounds.Width, Math.Max(bounds.Height, treeView.ItemHeight));
             
-            Color backColor = Color.White;
-            if ((e.State & TreeNodeStates.Selected) != 0)
+            var theme = AppTheme.Current;
+            var selected = (e.State & TreeNodeStates.Selected) != 0;
+            var backColor = theme.RowBack;
+            if (selected)
             {
-                backColor = Color.FromArgb(51, 153, 255);
+                backColor = treeView.Focused ? theme.Selection : theme.SelectionIdle;
             }
             else if ((e.State & TreeNodeStates.Hot) != 0)
             {
-                backColor = Color.FromArgb(229, 243, 255);
+                backColor = theme.RowHover;
             }
             else if (e.Node.Level % 2 == 1)
             {
-                backColor = Color.FromArgb(248, 248, 248);
+                backColor = theme.RowAltBack;
             }
             
-            using (var brush = new SolidBrush(backColor))
+            var textColor = ReadableColor(e.Node.ForeColor, theme);
+            if (selected)
             {
-                e.Graphics.FillRectangle(brush, adjustedBounds);
-            }
-            
-            Color textColor = e.Node.ForeColor;
-            if ((e.State & TreeNodeStates.Selected) != 0)
-            {
-                textColor = Color.White;
+                textColor = treeView.Focused ? theme.SelectionText : theme.Fore;
             }
             
             var font = e.Node.NodeFont ?? treeView.Font;
             using (var brush = new SolidBrush(textColor))
             {
                 var textSize = e.Graphics.MeasureString(e.Node.Text, font, PointF.Empty, StringFormat.GenericDefault);
+                using (var back = new SolidBrush(backColor))
+                {
+                    //the text can be wider than the bounds the tree measured
+                    adjustedBounds.Width = Math.Max(adjustedBounds.Width, (int)textSize.Width + 6); //the focus rectangle follows the fill
+                    e.Graphics.FillRectangle(back, adjustedBounds);
+                }
                 var textY = adjustedBounds.Y + (adjustedBounds.Height - textSize.Height) / 2;
                 
                 var textWidth = Math.Max(adjustedBounds.Width - 6, textSize.Width + 5);
@@ -320,14 +335,7 @@ namespace CodeWalker.Tools
                 node = HierarchyTreeView.Nodes.Add(GetRelDataTitleString(item));
                 
 
-                try
-                {
-                    node.NodeFont = new Font("Segoe UI", 9F, FontStyle.Bold);
-                }
-                catch
-                {
-                    node.NodeFont = new Font(HierarchyTreeView.Font, FontStyle.Bold);
-                }
+                node.NodeFont = new Font("Segoe UI Semibold", 9F);
                 node.ForeColor = GetItemTypeColor(item);
             }
             else
@@ -336,14 +344,6 @@ namespace CodeWalker.Tools
                 node = parentNode.Nodes.Add(GetRelDataTitleString(item));
                 
                 node.ForeColor = GetItemTypeColor(item);
-                try
-                {
-                    node.NodeFont = new Font("Segoe UI", 8.25F, FontStyle.Bold);
-                }
-                catch
-                {
-                    node.NodeFont = new Font(HierarchyTreeView.Font, FontStyle.Bold);
-                }
             }
 
             node.Tag = item;
@@ -419,14 +419,7 @@ namespace CodeWalker.Tools
             {
                 groupNode = parentNode.Nodes.Add(groupName);
                 groupNode.ForeColor = groupColor;
-                try
-                {
-                    groupNode.NodeFont = new Font("Segoe UI", 8.25F, FontStyle.Bold);
-                }
-                catch
-                {
-                    groupNode.NodeFont = new Font(HierarchyTreeView.Font, FontStyle.Bold);
-                }
+                groupNode.NodeFont = new Font("Segoe UI Semibold", 9F);
                 groupNode.Tag = null;
             }
             

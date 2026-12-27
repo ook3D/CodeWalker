@@ -53,9 +53,11 @@ static class Program
                 }
             }
 
+            //before anything creates a window, WPF types included (EnsureJumpList)
+            Application.SetHighDpiMode(HighDpiMode.SystemAware);
+
             EnsureJumpList();
 
-            //Application.SetHighDpiMode(HighDpiMode.SystemAware);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 

@@ -50,6 +50,7 @@ namespace CodeWalker.World
             GameFileCache = WorldForm.GameFileCache;
             AudioDatabase = new AudioDatabase();
             InitializeComponent();
+            AppTheme.Apply(this);
         }
 
 

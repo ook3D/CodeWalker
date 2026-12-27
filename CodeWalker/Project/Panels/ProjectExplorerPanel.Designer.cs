@@ -29,7 +29,7 @@
         private void InitializeComponent()
         {
             System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(ProjectExplorerPanel));
-            this.ProjectTreeView = new System.Windows.Forms.TreeView();
+            this.ProjectTreeView = new CodeWalker.WinForms.Themes.ThemeTreeView();
             this.SuspendLayout();
             // 
             // ProjectTreeView
@@ -42,8 +42,8 @@
             this.ProjectTreeView.Location = new System.Drawing.Point(0, 0);
             this.ProjectTreeView.Name = "ProjectTreeView";
             this.ProjectTreeView.ShowLines = false;
-            this.ProjectTreeView.ShowRootLines = false;
-            this.ProjectTreeView.Size = new System.Drawing.Size(270, 559);
+            this.ProjectTreeView.ShowNodeToolTips = true;
+                        this.ProjectTreeView.Size = new System.Drawing.Size(270, 559);
             this.ProjectTreeView.TabIndex = 0;
             this.ProjectTreeView.BeforeCollapse += new System.Windows.Forms.TreeViewCancelEventHandler(this.ProjectTreeView_BeforeCollapse);
             this.ProjectTreeView.BeforeExpand += new System.Windows.Forms.TreeViewCancelEventHandler(this.ProjectTreeView_BeforeExpand);
@@ -69,6 +69,6 @@
 
         #endregion
 
-        private System.Windows.Forms.TreeView ProjectTreeView;
+        private CodeWalker.WinForms.Themes.ThemeTreeView ProjectTreeView;
     }
 }

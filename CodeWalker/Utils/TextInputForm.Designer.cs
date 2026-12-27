@@ -114,6 +114,7 @@
             this.Controls.Add(this.MainTextBox);
             this.Icon = ((System.Drawing.Icon)(resources.GetObject("$this.Icon")));
             this.Name = "TextInputForm";
+            this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
             this.Text = "Text Input - CodeWalker by dexyfex";
             ((System.ComponentModel.ISupportInitialize)(this.MainTextBox)).EndInit();
             this.ResumeLayout(false);

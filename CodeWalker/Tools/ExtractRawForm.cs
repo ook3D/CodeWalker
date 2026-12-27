@@ -22,6 +22,7 @@ namespace CodeWalker.Tools
         public ExtractRawForm()
         {
             InitializeComponent();
+            AppTheme.Apply(this);
         }
 
         private void ExtractRawForm_Load(object sender, EventArgs e)

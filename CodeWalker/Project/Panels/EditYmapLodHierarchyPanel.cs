@@ -8,6 +8,8 @@ namespace CodeWalker.Project.Panels
 {
     public partial class EditYmapLodHierarchyPanel : ProjectPanel
     {
+        protected override bool ScrollsWhenSmall => false;
+
         public ProjectForm ProjectForm;
         public YmapFile? Ymap { get; set; }
 

@@ -23,6 +23,7 @@ namespace CodeWalker.Tools
         public ExtractTexForm()
         {
             InitializeComponent();
+            AppTheme.Apply(this);
         }
 
         private void ExtractTexForm_Load(object sender, EventArgs e)

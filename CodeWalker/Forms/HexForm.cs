@@ -40,6 +40,7 @@ namespace CodeWalker.Forms
         public HexForm()
         {
             InitializeComponent();
+            ApplyViewerStyle(AppTheme.Current);
 
             LineSizeDropDown.Text = "16";
         }

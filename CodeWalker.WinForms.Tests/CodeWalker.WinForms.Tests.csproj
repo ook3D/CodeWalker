@@ -17,4 +17,8 @@
     <ProjectReference Include="../CodeWalker.WinForms/CodeWalker.WinForms.csproj" />
     <ProjectReference Include="../CodeWalker/CodeWalker.csproj" />
   </ItemGroup>
+  <!-- anchored layout as the apps run it, see Directory.Build.targets -->
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.Windows.Forms.AnchorLayoutV2" Value="true" Trim="false" />
+  </ItemGroup>
 </Project>

@@ -28,6 +28,7 @@ namespace CodeWalker.World
         public SettingsForm(WorldForm owner)
         {
             InitializeComponent();
+            AppTheme.Apply(this);
 
             worldForm = owner;
 

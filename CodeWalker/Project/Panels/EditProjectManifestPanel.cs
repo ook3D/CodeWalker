@@ -16,6 +16,8 @@ namespace CodeWalker.Project.Panels
 {
     public partial class EditProjectManifestPanel : ProjectPanel
     {
+        protected override bool ScrollsWhenSmall => false;
+
         public ProjectForm ProjectForm { get; set; }
         public ProjectFile? CurrentProjectFile { get; set; }
 
@@ -25,25 +27,6 @@ namespace CodeWalker.Project.Panels
             InitializeComponent();
             Tag = "_manifest.ymf";
         }
-
-        public override void SetTheme(ThemeBase theme)
-        {
-            base.SetTheme(theme);
-
-            var txtback = SystemColors.Window;
-            var indback = Color.WhiteSmoke;
-
-            if (theme is VS2015DarkTheme)
-            {
-                txtback = theme.ColorPalette.MainWindowActive.Background;
-                indback = theme.ColorPalette.MainWindowActive.Background;
-            }
-
-            ProjectManifestTextBox.BackColor = txtback;
-            ProjectManifestTextBox.IndentBackColor = indback;
-
-        }
-
 
         public void SetProject(ProjectFile project)
         {

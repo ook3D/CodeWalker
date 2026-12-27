@@ -24,6 +24,7 @@ namespace CodeWalker.Forms
         private Texture? CurrentTexture = null;
         private float CurrentZoom = 0.0f; //1.0 = 100%, 0.0 = stretch
         private bool Modified = false;
+        private bool FillingMipList = false;
         private ExploreForm? ExploreForm = null;
         private ModelForm? ModelForm = null;
 
@@ -33,6 +34,7 @@ namespace CodeWalker.Forms
             ExploreForm = exploreForm;
             ModelForm = modelForm;
             InitializeComponent();
+            InitTextureStyle();
         }
 
 
@@ -56,10 +58,7 @@ namespace CodeWalker.Forms
             TexturesListView.Items.Clear();
             SelTexturePictureBox.Image = null;
             SelTextureNameTextBox.Text = string.Empty;
-            SelTextureDimensionsLabel.Text = "-";
-            SelTextureMipLabel.Text = "0";
-            SelTextureMipTrackBar.Value = 0;
-            SelTextureMipTrackBar.Maximum = 0;
+            FillMipList(null);
 
             if (TexDict == null)
             {
@@ -122,10 +121,7 @@ namespace CodeWalker.Forms
             {
                 SelTexturePictureBox.Image = null;
                 SelTextureNameTextBox.Text = string.Empty;
-                SelTextureDimensionsLabel.Text = "-";
-                SelTextureMipLabel.Text = "0";
-                SelTextureMipTrackBar.Value = 0;
-                SelTextureMipTrackBar.Maximum = 0;
+                FillMipList(null);
                 DetailsPropertyGrid.SelectedObject = null;
                 RemoveTextureButton.Enabled = false;
                 ReplaceTextureButton.Enabled = false;
@@ -143,7 +139,7 @@ namespace CodeWalker.Forms
             }
             else
             {
-                SelTextureMipTrackBar.Maximum = tex.Levels - 1;
+                FillMipList(tex);
             }
 
             SelTextureNameTextBox.Text = tex.Name;
@@ -171,7 +167,6 @@ namespace CodeWalker.Forms
                 var dimstr = w.ToString() + " x " + h.ToString();
 
                 SelTexturePictureBox.Image = bmp;
-                SelTextureDimensionsLabel.Text = dimstr;
 
                 var str1 = GetTexCountStr();
                 var str2 = tex.Name + ", mip " + cmip.ToString() + ", " + dimstr;
@@ -191,6 +186,25 @@ namespace CodeWalker.Forms
             }
 
             UpdateZoom();
+        }
+
+
+        private void FillMipList(Texture? tex)
+        {
+            FillingMipList = true;
+            SelTextureMipCombo.Items.Clear();
+            if (tex != null)
+            {
+                for (int i = 0; i < tex.Levels; i++)
+                {
+                    SelTextureMipCombo.Items.Add(i.ToString() + ": " + Math.Max(tex.Width >> i, 1).ToString() + " x " + Math.Max(tex.Height >> i, 1).ToString());
+                }
+            }
+            if (SelTextureMipCombo.Items.Count > 0)
+            {
+                SelTextureMipCombo.SelectedIndex = 0;
+            }
+            FillingMipList = false;
         }
 
 
@@ -531,8 +545,8 @@ namespace CodeWalker.Forms
                 //stretch image to fit the area available.
                 SelTexturePanel.AutoScroll = false;
                 SelTexturePictureBox.SizeMode = PictureBoxSizeMode.Zoom;
-                SelTexturePictureBox.Width = SelTexturePanel.Width - 2;
-                SelTexturePictureBox.Height = SelTexturePanel.Height - 2;
+                SelTexturePictureBox.Width = SelTexturePanel.Width;
+                SelTexturePictureBox.Height = SelTexturePanel.Height;
                 SelTexturePictureBox.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             }
             else
@@ -803,15 +817,15 @@ namespace CodeWalker.Forms
 
         }
 
-        private void SelTextureMipTrackBar_Scroll(object sender, EventArgs e)
+        private void SelTextureMipCombo_SelectedIndexChanged(object sender, EventArgs e)
         {
+            if (FillingMipList) return;
             Texture? tex = null;
             if (TexturesListView.SelectedItems.Count == 1)
             {
                 tex = TexturesListView.SelectedItems[0].Tag as Texture;
             }
-            SelTextureMipLabel.Text = SelTextureMipTrackBar.Value.ToString();
-            ShowTextureMip(tex, SelTextureMipTrackBar.Value, true);
+            ShowTextureMip(tex, SelTextureMipCombo.SelectedIndex, true);
         }
 
         private void SelTextureZoomCombo_TextChanged(object sender, EventArgs e)

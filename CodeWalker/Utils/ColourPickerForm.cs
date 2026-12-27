@@ -21,6 +21,7 @@ namespace CodeWalker.Utils
         public ColourPickerForm()
         {
             InitializeComponent();
+            ApplyPickerStyle();
         }
 
         private void ColourPickerForm_Load(object sender, EventArgs e)

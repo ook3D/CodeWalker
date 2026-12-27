@@ -22,6 +22,7 @@ namespace CodeWalker.Tools
         public ExtractKeysForm()
         {
             InitializeComponent();
+            AppTheme.Apply(this);
         }
 
         private void ExtractKeysForm_Load(object sender, EventArgs e)

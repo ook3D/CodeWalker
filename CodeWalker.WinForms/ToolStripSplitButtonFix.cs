@@ -34,6 +34,10 @@ namespace CodeWalker.WinForms
             }
         }
 
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        [Browsable(false)]
+        public Color CheckedBorderColor { get; set; } = SystemColors.MenuHighlight;
+
         public ToolStripSplitButtonFix()
         {
             InitializeComponent();
@@ -48,7 +52,7 @@ namespace CodeWalker.WinForms
                 ControlPaint.DrawBorder(e.Graphics,
                     e.ClipRectangle,            // To draw around the button + drop-down
                     //ButtonBounds,        // To draw only around the button 
-                    SystemColors.MenuHighlight,
+                    CheckedBorderColor,
                     ButtonBorderStyle.Solid);
             }
         }

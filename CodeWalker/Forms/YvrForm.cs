@@ -34,6 +34,7 @@ namespace CodeWalker.Forms
         public YvrForm()
         {
             InitializeComponent();
+            ApplyViewerStyle(AppTheme.Current);
         }
 
 

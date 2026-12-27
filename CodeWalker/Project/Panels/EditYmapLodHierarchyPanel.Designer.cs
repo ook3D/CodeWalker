@@ -97,14 +97,14 @@ namespace CodeWalker.Project.Panels
             this.DetailsTextBox.Name = "DetailsTextBox";
             this.DetailsTextBox.ReadOnly = true;
             this.DetailsTextBox.ScrollBars = System.Windows.Forms.ScrollBars.Vertical;
-            this.DetailsTextBox.Size = new System.Drawing.Size(274, 200);
+            this.DetailsTextBox.Size = new System.Drawing.Size(274, 150);
             this.DetailsTextBox.TabIndex = 1;
             this.DetailsTextBox.Text = "(No entity selected)";
             //
             // RefreshButton
             //
             this.RefreshButton.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left)));
-            this.RefreshButton.Location = new System.Drawing.Point(8, 216);
+            this.RefreshButton.Location = new System.Drawing.Point(8, 166);
             this.RefreshButton.Name = "RefreshButton";
             this.RefreshButton.Size = new System.Drawing.Size(86, 23);
             this.RefreshButton.TabIndex = 2;
@@ -115,7 +115,7 @@ namespace CodeWalker.Project.Panels
             // FitViewButton
             //
             this.FitViewButton.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left)));
-            this.FitViewButton.Location = new System.Drawing.Point(102, 216);
+            this.FitViewButton.Location = new System.Drawing.Point(102, 166);
             this.FitViewButton.Name = "FitViewButton";
             this.FitViewButton.Size = new System.Drawing.Size(86, 23);
             this.FitViewButton.TabIndex = 12;
@@ -126,7 +126,7 @@ namespace CodeWalker.Project.Panels
             // GotoButton
             //
             this.GotoButton.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left)));
-            this.GotoButton.Location = new System.Drawing.Point(196, 216);
+            this.GotoButton.Location = new System.Drawing.Point(196, 166);
             this.GotoButton.Name = "GotoButton";
             this.GotoButton.Size = new System.Drawing.Size(86, 23);
             this.GotoButton.TabIndex = 3;
@@ -137,7 +137,7 @@ namespace CodeWalker.Project.Panels
             // UnlinkParentButton
             //
             this.UnlinkParentButton.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left)));
-            this.UnlinkParentButton.Location = new System.Drawing.Point(8, 254);
+            this.UnlinkParentButton.Location = new System.Drawing.Point(8, 204);
             this.UnlinkParentButton.Name = "UnlinkParentButton";
             this.UnlinkParentButton.Size = new System.Drawing.Size(274, 23);
             this.UnlinkParentButton.TabIndex = 4;
@@ -148,7 +148,7 @@ namespace CodeWalker.Project.Panels
             // MarkParentButton
             //
             this.MarkParentButton.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left)));
-            this.MarkParentButton.Location = new System.Drawing.Point(8, 283);
+            this.MarkParentButton.Location = new System.Drawing.Point(8, 233);
             this.MarkParentButton.Name = "MarkParentButton";
             this.MarkParentButton.Size = new System.Drawing.Size(274, 23);
             this.MarkParentButton.TabIndex = 5;
@@ -161,7 +161,7 @@ namespace CodeWalker.Project.Panels
             this.MarkedParentLabel.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left)
             | System.Windows.Forms.AnchorStyles.Right)));
             this.MarkedParentLabel.AutoEllipsis = true;
-            this.MarkedParentLabel.Location = new System.Drawing.Point(8, 309);
+            this.MarkedParentLabel.Location = new System.Drawing.Point(8, 259);
             this.MarkedParentLabel.Name = "MarkedParentLabel";
             this.MarkedParentLabel.Size = new System.Drawing.Size(274, 17);
             this.MarkedParentLabel.TabIndex = 6;
@@ -170,7 +170,7 @@ namespace CodeWalker.Project.Panels
             // SetParentButton
             //
             this.SetParentButton.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left)));
-            this.SetParentButton.Location = new System.Drawing.Point(8, 329);
+            this.SetParentButton.Location = new System.Drawing.Point(8, 279);
             this.SetParentButton.Name = "SetParentButton";
             this.SetParentButton.Size = new System.Drawing.Size(274, 23);
             this.SetParentButton.TabIndex = 7;
@@ -181,7 +181,7 @@ namespace CodeWalker.Project.Panels
             // DeleteEntityButton
             //
             this.DeleteEntityButton.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left)));
-            this.DeleteEntityButton.Location = new System.Drawing.Point(8, 369);
+            this.DeleteEntityButton.Location = new System.Drawing.Point(8, 319);
             this.DeleteEntityButton.Name = "DeleteEntityButton";
             this.DeleteEntityButton.Size = new System.Drawing.Size(274, 23);
             this.DeleteEntityButton.TabIndex = 8;
@@ -193,7 +193,7 @@ namespace CodeWalker.Project.Panels
             //
             this.DeleteChildrenCheckBox.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left)));
             this.DeleteChildrenCheckBox.AutoSize = true;
-            this.DeleteChildrenCheckBox.Location = new System.Drawing.Point(8, 398);
+            this.DeleteChildrenCheckBox.Location = new System.Drawing.Point(8, 348);
             this.DeleteChildrenCheckBox.Name = "DeleteChildrenCheckBox";
             this.DeleteChildrenCheckBox.Size = new System.Drawing.Size(180, 19);
             this.DeleteChildrenCheckBox.TabIndex = 9;
@@ -203,7 +203,7 @@ namespace CodeWalker.Project.Panels
             // RecalcButton
             //
             this.RecalcButton.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left)));
-            this.RecalcButton.Location = new System.Drawing.Point(8, 432);
+            this.RecalcButton.Location = new System.Drawing.Point(8, 382);
             this.RecalcButton.Name = "RecalcButton";
             this.RecalcButton.Size = new System.Drawing.Size(274, 23);
             this.RecalcButton.TabIndex = 10;
@@ -216,9 +216,9 @@ namespace CodeWalker.Project.Panels
             this.HelpLabel.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom)
             | System.Windows.Forms.AnchorStyles.Left)
             | System.Windows.Forms.AnchorStyles.Right)));
-            this.HelpLabel.Location = new System.Drawing.Point(8, 466);
+            this.HelpLabel.Location = new System.Drawing.Point(8, 416);
             this.HelpLabel.Name = "HelpLabel";
-            this.HelpLabel.Size = new System.Drawing.Size(274, 107);
+            this.HelpLabel.Size = new System.Drawing.Size(274, 157);
             this.HelpLabel.TabIndex = 11;
             this.HelpLabel.Text = "Click selects (Ctrl+click toggles), left-drag empty space box-selects, double-cl" +
     "ick opens the entity editor. Wheel zooms, right-drag pans, drag nodes to move th" +

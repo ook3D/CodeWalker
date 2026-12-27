@@ -49,8 +49,8 @@ namespace CodeWalker.Forms
             weaponList = new ComboBox { Width = 270, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Weapon" };
             weaponAttachments = new CheckedListBox { Width = 270, Height = 210, CheckOnClick = true, HorizontalScrollbar = true, AccessibleName = "Attachments" };
             weaponTints = new ComboBox { Width = 270, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Tint" };
-            weaponDictionaries = new ComboBox { Width = 270, DropDownStyle = ComboBoxStyle.DropDownList, DropDownWidth = 550, AutoCompleteSource = AutoCompleteSource.ListItems, AutoCompleteMode = AutoCompleteMode.SuggestAppend, AccessibleName = "Animation dictionary" };
-            weaponClips = new ComboBox { Width = 270, DropDownStyle = ComboBoxStyle.DropDownList, DropDownWidth = 400, AccessibleName = "Animation" };
+            weaponDictionaries = new ComboBox { Width = 270, DropDownStyle = ComboBoxStyle.DropDownList, DropDownWidth = LogicalToDeviceUnits(550), AutoCompleteSource = AutoCompleteSource.ListItems, AutoCompleteMode = AutoCompleteMode.SuggestAppend, AccessibleName = "Animation dictionary" };
+            weaponClips = new ComboBox { Width = 270, DropDownStyle = ComboBoxStyle.DropDownList, DropDownWidth = LogicalToDeviceUnits(400), AccessibleName = "Animation" };
             weaponStatus = new Label { AutoSize = true, Text = "Loading weapons..." };
             FileName = "Weapon Viewer";
             weaponTab = new TabPage("Weapon");
@@ -91,10 +91,11 @@ namespace CodeWalker.Forms
             ToolsTabControl.TabPages.Remove(ToolsMaterialsTabPage);
             ToolsTabControl.TabPages.Remove(ToolsDetailsTabPage);
             MainToolbarPanel.Visible = false;
+            weaponTab.ScaleFromLogicalUnits();
             ToolsTabControl.TabPages.Insert(0, weaponTab);
             ToolsTabControl.SelectedTab = weaponTab;
             ToolsPanel.Visible = true;
-            ToolsPanel.Width = Math.Max(ToolsPanel.Width, 310);
+            ToolsPanel.Width = Math.Max(ToolsPanel.Width, LogicalToDeviceUnits(310));
 
             search.TextChanged += (_, _) =>
             {

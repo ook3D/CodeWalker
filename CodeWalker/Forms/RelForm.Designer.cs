@@ -34,7 +34,7 @@
             System.Windows.Forms.DataVisualization.Charting.Legend legend1 = new System.Windows.Forms.DataVisualization.Charting.Legend();
             System.Windows.Forms.DataVisualization.Charting.Series series1 = new System.Windows.Forms.DataVisualization.Charting.Series();
             this.RelPropertyGrid = new CodeWalker.WinForms.PropertyGridFix();
-            this.MainTabControl = new System.Windows.Forms.TabControl();
+            this.MainTabControl = new CodeWalker.Forms.FlushTabControl();
             this.XmlTabPage = new System.Windows.Forms.TabPage();
             this.XmlTextBox = new FastColoredTextBoxNS.FastColoredTextBox();
             this.DetailsTabPage = new System.Windows.Forms.TabPage();
@@ -479,7 +479,6 @@
             // NewButton
             // 
             this.NewButton.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Image;
-            this.NewButton.Image = ((System.Drawing.Image)(resources.GetObject("NewButton.Image")));
             this.NewButton.ImageTransparentColor = System.Drawing.Color.Magenta;
             this.NewButton.Name = "NewButton";
             this.NewButton.Size = new System.Drawing.Size(32, 22);
@@ -489,7 +488,6 @@
             // OpenButton
             // 
             this.OpenButton.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Image;
-            this.OpenButton.Image = ((System.Drawing.Image)(resources.GetObject("OpenButton.Image")));
             this.OpenButton.ImageTransparentColor = System.Drawing.Color.Magenta;
             this.OpenButton.Name = "OpenButton";
             this.OpenButton.Size = new System.Drawing.Size(32, 22);
@@ -499,7 +497,6 @@
             // SaveButton
             // 
             this.SaveButton.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Image;
-            this.SaveButton.Image = ((System.Drawing.Image)(resources.GetObject("SaveButton.Image")));
             this.SaveButton.ImageTransparentColor = System.Drawing.Color.Magenta;
             this.SaveButton.Name = "SaveButton";
             this.SaveButton.Size = new System.Drawing.Size(32, 22);
@@ -665,7 +662,7 @@
         #endregion
 
         private WinForms.PropertyGridFix RelPropertyGrid;
-        private System.Windows.Forms.TabControl MainTabControl;
+        private CodeWalker.Forms.FlushTabControl MainTabControl;
         private System.Windows.Forms.TabPage NameTableTabPage;
         private System.Windows.Forms.TabPage DetailsTabPage;
         private WinForms.TextBoxFix MainTextBox;

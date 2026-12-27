@@ -66,8 +66,7 @@
             this.ViewProjectExplorerMenu = new System.Windows.Forms.ToolStripMenuItem();
             this.toolStripSeparator1 = new System.Windows.Forms.ToolStripSeparator();
             this.ViewThemeMenu = new System.Windows.Forms.ToolStripMenuItem();
-            this.ViewThemeBlueMenu = new System.Windows.Forms.ToolStripMenuItem();
-            this.ViewThemeLightMenu = new System.Windows.Forms.ToolStripMenuItem();
+            this.ViewThemeWindowsMenu = new System.Windows.Forms.ToolStripMenuItem();
             this.ViewThemeDarkMenu = new System.Windows.Forms.ToolStripMenuItem();
             this.ToolsMenu = new System.Windows.Forms.ToolStripMenuItem();
             this.ToolsManifestGeneratorMenu = new System.Windows.Forms.ToolStripMenuItem();
@@ -521,28 +520,18 @@
             // ViewThemeMenu
             // 
             this.ViewThemeMenu.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
-            this.ViewThemeBlueMenu,
-            this.ViewThemeLightMenu,
+            this.ViewThemeWindowsMenu,
             this.ViewThemeDarkMenu});
             this.ViewThemeMenu.Name = "ViewThemeMenu";
             this.ViewThemeMenu.Size = new System.Drawing.Size(157, 22);
             this.ViewThemeMenu.Text = "Theme";
             // 
-            // ViewThemeBlueMenu
+            // ViewThemeWindowsMenu
             // 
-            this.ViewThemeBlueMenu.Checked = true;
-            this.ViewThemeBlueMenu.CheckState = System.Windows.Forms.CheckState.Checked;
-            this.ViewThemeBlueMenu.Name = "ViewThemeBlueMenu";
-            this.ViewThemeBlueMenu.Size = new System.Drawing.Size(101, 22);
-            this.ViewThemeBlueMenu.Text = "Blue";
-            this.ViewThemeBlueMenu.Click += new System.EventHandler(this.ViewThemeBlueMenu_Click);
-            // 
-            // ViewThemeLightMenu
-            // 
-            this.ViewThemeLightMenu.Name = "ViewThemeLightMenu";
-            this.ViewThemeLightMenu.Size = new System.Drawing.Size(101, 22);
-            this.ViewThemeLightMenu.Text = "Light";
-            this.ViewThemeLightMenu.Click += new System.EventHandler(this.ViewThemeLightMenu_Click);
+            this.ViewThemeWindowsMenu.Name = "ViewThemeWindowsMenu";
+            this.ViewThemeWindowsMenu.Size = new System.Drawing.Size(101, 22);
+            this.ViewThemeWindowsMenu.Text = "Windows";
+            this.ViewThemeWindowsMenu.Click += new System.EventHandler(this.ViewThemeWindowsMenu_Click);
             // 
             // ViewThemeDarkMenu
             // 
@@ -1581,8 +1570,6 @@
             this.ToolbarNewYnvMenu,
             this.ToolbarNewTrainsMenu,
             this.ToolbarNewScenarioMenu});
-            this.ToolbarNewButton.Image = ((System.Drawing.Image)(resources.GetObject("ToolbarNewButton.Image")));
-            this.ToolbarNewButton.ImageTransparentColor = System.Drawing.Color.Magenta;
             this.ToolbarNewButton.Name = "ToolbarNewButton";
             this.ToolbarNewButton.Size = new System.Drawing.Size(32, 22);
             this.ToolbarNewButton.Text = "New";
@@ -1656,8 +1643,6 @@
             this.ToolbarOpenProjectMenu,
             this.ToolbarOpenFilesMenu,
             this.ToolbarOpenFolderMenu});
-            this.ToolbarOpenButton.Image = ((System.Drawing.Image)(resources.GetObject("ToolbarOpenButton.Image")));
-            this.ToolbarOpenButton.ImageTransparentColor = System.Drawing.Color.Magenta;
             this.ToolbarOpenButton.Name = "ToolbarOpenButton";
             this.ToolbarOpenButton.Size = new System.Drawing.Size(32, 22);
             this.ToolbarOpenButton.Text = "Open...";
@@ -1688,8 +1673,6 @@
             // 
             this.ToolbarSaveButton.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Image;
             this.ToolbarSaveButton.Enabled = false;
-            this.ToolbarSaveButton.Image = ((System.Drawing.Image)(resources.GetObject("ToolbarSaveButton.Image")));
-            this.ToolbarSaveButton.ImageTransparentColor = System.Drawing.Color.Magenta;
             this.ToolbarSaveButton.Name = "ToolbarSaveButton";
             this.ToolbarSaveButton.Size = new System.Drawing.Size(23, 22);
             this.ToolbarSaveButton.Text = "Save";
@@ -1698,8 +1681,6 @@
             // ToolbarSaveAllButton
             // 
             this.ToolbarSaveAllButton.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Image;
-            this.ToolbarSaveAllButton.Image = ((System.Drawing.Image)(resources.GetObject("ToolbarSaveAllButton.Image")));
-            this.ToolbarSaveAllButton.ImageTransparentColor = System.Drawing.Color.Magenta;
             this.ToolbarSaveAllButton.Name = "ToolbarSaveAllButton";
             this.ToolbarSaveAllButton.Size = new System.Drawing.Size(23, 22);
             this.ToolbarSaveAllButton.Text = "Save All";
@@ -1757,8 +1738,7 @@
         private System.Windows.Forms.ToolStripMenuItem ViewProjectExplorerMenu;
         private System.Windows.Forms.ToolStripSeparator toolStripSeparator1;
         private System.Windows.Forms.ToolStripMenuItem ViewThemeMenu;
-        private System.Windows.Forms.ToolStripMenuItem ViewThemeBlueMenu;
-        private System.Windows.Forms.ToolStripMenuItem ViewThemeLightMenu;
+        private System.Windows.Forms.ToolStripMenuItem ViewThemeWindowsMenu;
         private System.Windows.Forms.ToolStripMenuItem ViewThemeDarkMenu;
         private WeifenLuo.WinFormsUI.Docking.VisualStudioToolStripExtender VSExtender;
         private System.Windows.Forms.ToolStripMenuItem ToolsManifestGeneratorMenu;

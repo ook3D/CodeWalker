@@ -2425,14 +2425,15 @@ namespace CodeWalker
             StartupTimer.Mark("WorldForm ctor start");
             InitializeComponent();
             StartupTimer.Mark("WorldForm InitializeComponent done");
+            ApplyWorldStyle(AppTheme.Current);
 
             var originalLighting = new CheckBox
             {
                 Text = "Original GTA lighting (restart)",
                 AutoSize = true,
                 Checked = Settings.Default.UseOriginalLighting,
-                Location = new System.Drawing.Point(10,
-                    OptionsLightingTabPage.Controls.Cast<Control>().Max(control => control.Bottom) + 12)
+                Location = new System.Drawing.Point(LogicalToDeviceUnits(10),
+                    OptionsLightingTabPage.Controls.Cast<Control>().Max(control => control.Bottom) + LogicalToDeviceUnits(12))
             };
             originalLighting.CheckedChanged += (_, _) =>
             {
@@ -4610,7 +4611,7 @@ namespace CodeWalker
 
         public void SetCameraSensitivity(float sensitivity, float smoothing)
         {
-            camera.Sensitivity = sensitivity;
+            camera.Sensitivity = sensitivity / Renderer.DpiScale;
             camera.Smoothness = smoothing;
         }
         public void SetMouseInverted(bool invert)
@@ -7081,7 +7082,7 @@ namespace CodeWalker
                 InfoForm = new WorldInfoForm(this);
                 InfoForm.SetSelection(SelectedItem);
                 InfoForm.SetSelectionMode(SelectionModeStr, MouseSelectEnabled);
-                InfoForm.Show(this);
+                InfoForm.ShowOver(this);
             }
             else
             {
@@ -7112,7 +7113,7 @@ namespace CodeWalker
             if (ProjectForm == null)
             {
                 ProjectForm = new ProjectForm(this);
-                ProjectForm.Show(this);
+                ProjectForm.ShowOver(this);
                 ProjectForm.OnWorldSelectionChanged(SelectedItem); // so that the project form isn't stuck on the welcome window.
             }
             else
@@ -7150,7 +7151,7 @@ namespace CodeWalker
             if (SearchForm == null)
             {
                 SearchForm = new WorldSearchForm(this);
-                SearchForm.Show(this);
+                SearchForm.ShowOver(this);
             }
             else
             {
@@ -7173,7 +7174,7 @@ namespace CodeWalker
             if (CutsceneForm == null)
             {
                 CutsceneForm = new CutsceneForm(this);
-                CutsceneForm.Show(this);
+                CutsceneForm.ShowOver(this);
             }
             else
             {
@@ -7900,8 +7901,8 @@ namespace CodeWalker
                 return;
             }
 
-            int ox = -90; //screen offset from actual marker world pos
-            int oy = -76;
+            int ox = LogicalToDeviceUnits(-90); //screen offset from actual marker world pos
+            int oy = LogicalToDeviceUnits(-76);
 
             float spx = ((SelectedMarker.ScreenPos.X * 0.5f) + 0.5f) * camera.Width;
             float spy = ((SelectedMarker.ScreenPos.Y * -0.5f) + 0.5f) * camera.Height;
@@ -7979,10 +7980,8 @@ namespace CodeWalker
             float dx = x - screenX;
             float dy = y - screenY;
             if (marker.Icon is not { } icon) return false;
-            float mcx = icon.Center.X;
-            float mcy = icon.Center.Y;
             
-            return (dx >= -mcx && dx <= mcx) && (dy <= 0.0f && dy >= -mcy);
+            return Renderer.IsOnMarker(icon, dx, dy, camera.DpiScale);
         }
         private bool IsMarkerUnderPoint(MapMarker marker, float x, float y)
         {
@@ -8244,7 +8243,7 @@ namespace CodeWalker
             if (SettingsForm == null)
             {
                 SettingsForm = new SettingsForm(this);
-                SettingsForm.Show(this);
+                SettingsForm.ShowOver(this);
             }
             else
             {
@@ -9777,7 +9776,7 @@ namespace CodeWalker
                     else if (Renderer.controltimeofday)
                     {
                         float tod = Renderer.timeofday;
-                        tod += (dx - dy) / 30.0f;
+                        tod += (dx - dy) / (30.0f * Renderer.DpiScale);
                         while (tod >= 24.0f) tod -= 24.0f;
                         while (tod < 0.0f) tod += 24.0f;
                         timecycle.SetTime(tod);
@@ -10506,7 +10505,7 @@ namespace CodeWalker
         private void AboutButton_Click(object sender, EventArgs e)
         {
             AboutForm f = new();
-            f.Show(this);
+            f.ShowOver(this);
         }
 
         private void ToolsButton_Click(object sender, EventArgs e)
@@ -10528,13 +10527,13 @@ namespace CodeWalker
         private void ToolsMenuRPFBrowser_Click(object sender, EventArgs e)
         {
             BrowseForm f = new();
-            f.Show(this);
+            f.ShowOver(this);
         }
 
         private void ToolsMenuRPFExplorer_Click(object sender, EventArgs e)
         {
             ExploreForm f = new();
-            f.Show(this);
+            f.ShowOver(this);
         }
 
         private void ToolsMenuSelectionInfo_Click(object sender, EventArgs e)
@@ -10558,7 +10557,7 @@ namespace CodeWalker
         private void ToolsMenuAudioExplorer_Click(object sender, EventArgs e)
         {
             AudioExplorerForm f = new(gameFileCache);
-            f.Show(this);
+            f.ShowOver(this);
         }
 
         private void ToolsMenuWorldSearch_Click(object sender, EventArgs e)
@@ -10569,43 +10568,43 @@ namespace CodeWalker
         private void ToolsMenuBinarySearch_Click(object sender, EventArgs e)
         {
             BinarySearchForm f = new(gameFileCache);
-            f.Show(this);
+            f.ShowOver(this);
         }
 
         private void ToolsMenuJenkGen_Click(object sender, EventArgs e)
         {
             JenkGenForm f = new();
-            f.Show(this);
+            f.ShowOver(this);
         }
 
         private void ToolsMenuJenkInd_Click(object sender, EventArgs e)
         {
             JenkIndForm f = new(gameFileCache);
-            f.Show(this);
+            f.ShowOver(this);
         }
 
         private void ToolsMenuExtractScripts_Click(object sender, EventArgs e)
         {
             ExtractScriptsForm f = new();
-            f.Show(this);
+            f.ShowOver(this);
         }
 
         private void ToolsMenuExtractTextures_Click(object sender, EventArgs e)
         {
             ExtractTexForm f = new();
-            f.Show(this);
+            f.ShowOver(this);
         }
 
         private void ToolsMenuExtractRawFiles_Click(object sender, EventArgs e)
         {
             ExtractRawForm f = new();
-            f.Show(this);
+            f.ShowOver(this);
         }
 
         private void ToolsMenuExtractShaders_Click(object sender, EventArgs e)
         {
             ExtractShadersForm f = new();
-            f.Show(this);
+            f.ShowOver(this);
         }
 
         private void ToolsMenuOptions_Click(object sender, EventArgs e)
@@ -11541,7 +11540,7 @@ namespace CodeWalker
         private void StatsLabel_DoubleClick(object sender, EventArgs e)
         {
             var statsForm = new StatisticsForm(this);
-            statsForm.Show(this);
+            statsForm.ShowOver(this);
         }
 
         private void SubtitleLabel_SizeChanged(object sender, EventArgs e)

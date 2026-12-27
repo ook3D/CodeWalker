@@ -1,4 +1,5 @@
 ﻿using CodeWalker.GameFiles;
+using CodeWalker.WinForms.Themes;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -22,6 +23,7 @@ namespace CodeWalker.ModManager
         public ModManagerForm()
         {
             InitializeComponent();
+            ApplyManagerStyle(Theme);
 
             Settings = new SettingsFile();
         }
@@ -178,12 +180,12 @@ namespace CodeWalker.ModManager
                 var item = InstalledModsListView.Items.Add(mod.Name);
                 item.SubItems.Add(mod.Status.ToString());
                 item.Tag = mod;
-                var c = Color.Orange;
+                var c = Theme.Edited;
                 switch (mod.Status)
                 {
-                    case ModStatus.Ready: c = Color.LightGreen; break;
+                    case ModStatus.Ready: c = Theme.Good; break;
                 }
-                item.BackColor = c;
+                item.ForeColor = c;
             }
 
         }
@@ -431,6 +433,8 @@ namespace CodeWalker.ModManager
                 TextLabel.AutoSize = true;
                 TextLabel.Location = new Point(10, 10);
                 Controls.Add(TextLabel);
+                this.ScaleFromLogicalUnits();
+                ThemeStyle.Apply(this, Theme);
             }
 
         }

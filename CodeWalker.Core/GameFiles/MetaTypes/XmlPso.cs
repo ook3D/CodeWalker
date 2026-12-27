@@ -94,6 +94,11 @@ namespace CodeWalker.GameFiles
                                         stype = (MetaName)(uint)GetHash(stypestr);
                                     }
                                 }
+                                if (stype == 0 && cnode.SelectSingleNode("*") == null)
+                                {
+                                    //null pointer, written by the exporter as an empty untyped tag
+                                    break;
+                                }
                                 var struc = Traverse(cnode, pb, stype);
                                 if (struc != null)
                                 {

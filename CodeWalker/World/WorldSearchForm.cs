@@ -25,6 +25,22 @@ namespace CodeWalker.World
         {
             WorldForm = worldForm;
             InitializeComponent();
+            AppTheme.Apply(this);
+            FitResultPanel(EntityResultPanel, EntityResultNameTextBox, EntityResultYmapTextBox, EntityResultPropertyGrid);
+            FitResultPanel(ArchetypeResultPanel, ArchetypeResultNameTextBox, ArchetypeResultYtypTextBox, ArchetypeResultPropertyGrid);
+        }
+
+        //anchoring inside these split panels is captured too early and leaves slivers, so they are sized by hand
+        private static void FitResultPanel(Panel panel, TextBox name, TextBox file, PropertyGrid grid)
+        {
+            name.Anchor = file.Anchor = grid.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+            panel.Layout += (_, _) =>
+            {
+                var width = panel.ClientSize.Width - name.Left * 2;
+                name.Width = width;
+                file.Width = width;
+                grid.Size = new Size(width, Math.Max(panel.ClientSize.Height - grid.Top - name.Left, 0));
+            };
         }
 
         private void WorldSearchForm_FormClosed(object sender, FormClosedEventArgs e)

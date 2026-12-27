@@ -30,20 +30,20 @@
         {
             this.components = new System.ComponentModel.Container();
             System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(FxcForm));
-            this.MainTabControl = new System.Windows.Forms.TabControl();
+            this.MainTabControl = new CodeWalker.Forms.FlushTabControl();
             this.ShadersTabPage = new System.Windows.Forms.TabPage();
             this.DetailsTabPage = new System.Windows.Forms.TabPage();
             this.DetailsPropertyGrid = new CodeWalker.WinForms.PropertyGridFix();
             this.splitContainer1 = new System.Windows.Forms.SplitContainer();
             this.ShaderPanel = new System.Windows.Forms.Panel();
-            this.ShadersListView = new System.Windows.Forms.ListView();
+            this.ShadersListView = new CodeWalker.WinForms.Themes.ThemeListView();
             this.ShadersNameColumn = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
             this.ShaderTextBox = new FastColoredTextBoxNS.FastColoredTextBox();
             this.statusStrip1 = new System.Windows.Forms.StatusStrip();
             this.StatusLabel = new System.Windows.Forms.ToolStripStatusLabel();
             this.TechniquesTabPage = new System.Windows.Forms.TabPage();
             this.splitContainer2 = new System.Windows.Forms.SplitContainer();
-            this.TechniquesListView = new System.Windows.Forms.ListView();
+            this.TechniquesListView = new CodeWalker.WinForms.Themes.ThemeListView();
             this.TechniquesNameColumn = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
             this.TechniquePanel = new System.Windows.Forms.Panel();
             this.TechniqueTextBox = new FastColoredTextBoxNS.FastColoredTextBox();
@@ -358,20 +358,20 @@
 
         #endregion
 
-        private System.Windows.Forms.TabControl MainTabControl;
+        private CodeWalker.Forms.FlushTabControl MainTabControl;
         private System.Windows.Forms.TabPage ShadersTabPage;
         private System.Windows.Forms.TabPage DetailsTabPage;
         private WinForms.PropertyGridFix DetailsPropertyGrid;
         private System.Windows.Forms.SplitContainer splitContainer1;
         private System.Windows.Forms.Panel ShaderPanel;
-        private System.Windows.Forms.ListView ShadersListView;
+        private CodeWalker.WinForms.Themes.ThemeListView ShadersListView;
         private System.Windows.Forms.ColumnHeader ShadersNameColumn;
         private FastColoredTextBoxNS.FastColoredTextBox ShaderTextBox;
         private System.Windows.Forms.StatusStrip statusStrip1;
         private System.Windows.Forms.ToolStripStatusLabel StatusLabel;
         private System.Windows.Forms.TabPage TechniquesTabPage;
         private System.Windows.Forms.SplitContainer splitContainer2;
-        private System.Windows.Forms.ListView TechniquesListView;
+        private CodeWalker.WinForms.Themes.ThemeListView TechniquesListView;
         private System.Windows.Forms.ColumnHeader TechniquesNameColumn;
         private System.Windows.Forms.Panel TechniquePanel;
         private FastColoredTextBoxNS.FastColoredTextBox TechniqueTextBox;

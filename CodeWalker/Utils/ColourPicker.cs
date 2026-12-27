@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Data;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Globalization;
 using System.Linq;
@@ -14,6 +15,7 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Color = System.Drawing.Color;
+using Point = System.Drawing.Point;
 using Rectangle = System.Drawing.Rectangle;
 
 namespace CodeWalker.Utils
@@ -41,6 +43,7 @@ namespace CodeWalker.Utils
         private const float Hun255 = 100.0f / 255.0f;
         private const float One255 = 1.0f / 255.0f;
         private const float One100 = 1.0f / 100.0f;
+        private const int SwatchTop = 286; //new, old and palette squares, in paint units
         private bool UpdatingTextboxes = false;
         private float CircleThickness = 1.0f;
         private float CircleRadius = 5.8f;
@@ -631,8 +634,8 @@ namespace CodeWalker.Utils
 
         private int GetCustomColourIndex(int x, int y)
         {
-            if (y < 296) return -1;
-            if (y > (296 + 23)) return -1;
+            if (y < SwatchTop) return -1;
+            if (y > (SwatchTop + 23)) return -1;
             var xr = x - 130;
             if (xr < 0) return -1;
             var xi = xr / 26;
@@ -643,8 +646,8 @@ namespace CodeWalker.Utils
         }
         private int GetRecentColourIndex(int x, int y)
         {
-            if (y < (296 + 26)) return -1;
-            if (y > (296 + 26 + 23)) return -1;
+            if (y < (SwatchTop + 26)) return -1;
+            if (y > (SwatchTop + 26 + 23)) return -1;
             var xr = x - 130;
             if (xr < 0) return -1;
             var xi = xr / 26;
@@ -655,6 +658,20 @@ namespace CodeWalker.Utils
         }
 
 
+        //puts the captions under the painted squares, once autoscaling is done; returns their bottom
+        internal int ArrangeCaptions()
+        {
+            var top = LogicalToDeviceUnits(SwatchTop + 52);
+            NewLabel.Location = new Point(LogicalToDeviceUnits(16), top);
+            OldLabel.Location = new Point(LogicalToDeviceUnits(66), top);
+            PaletteLabel.Location = new Point(LogicalToDeviceUnits(130), top);
+            return PaletteLabel.Bottom;
+        }
+
+        //painting and hit testing are laid out in 96 DPI pixels
+        private float PaintScale => DeviceDpi / 96.0f;
+        private Point ToPaintCoords(Point p) => new((int)(p.X / PaintScale), (int)(p.Y / PaintScale));
+
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
@@ -662,31 +679,35 @@ namespace CodeWalker.Utils
                 CircleWhite == null || SliderL == null || SliderR == null) return;
 
             var g = e.Graphics;
+            g.ScaleTransform(PaintScale, PaintScale);
+            g.PixelOffsetMode = PixelOffsetMode.Half;
+            g.InterpolationMode = InterpolationMode.NearestNeighbor;
 
-            g.DrawImage(MainGradient, 16, 16);
-            g.DrawImage(SideGradient, 290, 16);
+            g.DrawImage(MainGradient, 16, 16, 256, 256);
+            g.DrawImage(SideGradient, 290, 16, 20, 256);
+            g.InterpolationMode = InterpolationMode.Bilinear;
 
             var circImg = (VVal >= 80) ? CircleBlack : CircleWhite;
             var cx = 16 + GetCircleX() - CircleOffset;
             var cy = 16 - GetCircleY() - CircleOffset + 255;
             g.SetClip(new Rectangle(16, 16, 256, 256));
-            g.DrawImage(circImg, cx, cy);
+            g.DrawImage(circImg, cx, cy, CircleBox, CircleBox);
             g.ResetClip();
 
 
             var sy = 16 - GetSliderY() - SliderOffset + 255;
             var sxL = 290 - SliderBox;
             var sxR = 290 + 20;
-            g.DrawImage(SliderL, sxL, sy);
-            g.DrawImage(SliderR, sxR, sy);
+            g.DrawImage(SliderL, sxL, sy, SliderBox, SliderBox);
+            g.DrawImage(SliderR, sxR, sy, SliderBox, SliderBox);
 
 
             using (var ob = new SolidBrush(Color.FromArgb(OldColour.A, OldColour.R, OldColour.G, OldColour.B)))
             {
                 using (var nb = new SolidBrush(Color.FromArgb(Colour.A, Colour.R, Colour.G, Colour.B)))
                 {
-                    g.FillRectangle(nb, 16, 296, 50, 50);
-                    g.FillRectangle(ob, 66, 296, 50, 50);
+                    g.FillRectangle(nb, 16, SwatchTop, 50, 50);
+                    g.FillRectangle(ob, 66, SwatchTop, 50, 50);
 
                     for (int y = 0; y < 2; y++)
                     {
@@ -696,7 +717,7 @@ namespace CodeWalker.Utils
                             var c = ((carr != null) && (x < carr.Length)) ? carr[x] : NewColour(0, 0, 0, 255);
                             using (var b = new SolidBrush(Color.FromArgb(c.A, c.R, c.G, c.B)))
                             {
-                                g.FillRectangle(b, 130 + (x * 26), 296 + (y * 26), 24, 24);
+                                g.FillRectangle(b, 130 + (x * 26), SwatchTop + (y * 26), 24, 24);
                             }
                         }
                     }
@@ -793,20 +814,21 @@ namespace CodeWalker.Utils
 
         private void ColourPicker_MouseDown(object sender, MouseEventArgs e)
         {
-            if (InMainImage(e.X, e.Y))
+            var p = ToPaintCoords(e.Location);
+            if (InMainImage(p.X, p.Y))
             {
-                SetMainColour(e.X, e.Y);
+                SetMainColour(p.X, p.Y);
                 MainDrag = true;
             }
-            else if (InSideImage(e.X, e.Y))
+            else if (InSideImage(p.X, p.Y))
             {
-                SetSideColour(e.X, e.Y);
+                SetSideColour(p.X, p.Y);
                 SideDrag = true;
             }
             else
             {
-                var ci = GetCustomColourIndex(e.X, e.Y);
-                var ri = GetRecentColourIndex(e.X, e.Y);
+                var ci = GetCustomColourIndex(p.X, p.Y);
+                var ri = GetRecentColourIndex(p.X, p.Y);
                 if (ci != -1)
                 {
                     if (e.Button == MouseButtons.Right)
@@ -834,13 +856,14 @@ namespace CodeWalker.Utils
 
         private void ColourPicker_MouseUp(object sender, MouseEventArgs e)
         {
+            var p = ToPaintCoords(e.Location);
             if (MainDrag)
             {
-                SetMainColour(e.X, e.Y);
+                SetMainColour(p.X, p.Y);
             }
             else if (SideDrag)
             {
-                SetSideColour(e.X, e.Y);
+                SetSideColour(p.X, p.Y);
             }
             MainDrag = false;
             SideDrag = false;
@@ -848,13 +871,14 @@ namespace CodeWalker.Utils
 
         private void ColourPicker_MouseMove(object sender, MouseEventArgs e)
         {
+            var p = ToPaintCoords(e.Location);
             if (MainDrag)
             {
-                SetMainColour(e.X, e.Y);
+                SetMainColour(p.X, p.Y);
             }
             else if (SideDrag)
             {
-                SetSideColour(e.X, e.Y);
+                SetSideColour(p.X, p.Y);
             }
         }
 
