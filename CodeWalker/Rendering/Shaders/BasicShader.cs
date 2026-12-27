@@ -193,6 +193,8 @@ namespace CodeWalker.Rendering
 
         Matrix3_s[] defaultBoneMatrices;
         bool defaultBoneMatricesBound = false;
+        SamplerState? boundTintSampler; //VS sampler 0 and PS resource 8, since SetSceneVars
+        ShaderResourceView? boundHairNoise;
 
         private Dictionary<VertexType, InputLayout> layouts = new Dictionary<VertexType, InputLayout>();
 
@@ -574,6 +576,15 @@ namespace CodeWalker.Rendering
                 shadowmap.SetFinalRenderResources(context);
             }
 
+            //same for every geometry
+            VSEntityVars.SetVSCBuffer(context, 2);
+            PSGeomVars.SetPSCBuffer(context, 2);
+            VSGeomVars.SetVSCBuffer(context, 4);
+            context.PixelShader.SetSampler(0, AnisotropicFilter ? texsampleranis : texsampler);
+            context.PixelShader.SetShaderResource(8, null);
+            boundTintSampler = null;
+            boundHairNoise = null;
+
             if (!InstGlobalVars.Flag) //on the first frame, update the instance globals
             {
                 InstGlobalVars.Update(context);
@@ -593,7 +604,6 @@ namespace CodeWalker.Rendering
             VSEntityVars.Vars.TintPaletteIndex = rend.TintPaletteIndex;
             VSEntityVars.Vars.IsInstanced = 0;
             VSEntityVars.Update(context);
-            VSEntityVars.SetVSCBuffer(context, 2);
         }
 
         public override void SetModelVars(DeviceContext context, RenderableModel model)
@@ -814,7 +824,12 @@ namespace CodeWalker.Rendering
             PSGeomVars.Vars.HairSpecular = geom.HairSpecular;
             PSGeomVars.Vars.HairColour = geom.HairColour;
             PSGeomVars.Vars.HairNoiseUV = geom.HairNoiseUV;
-            context.PixelShader.SetShaderResource(8, hairNoise?.ShaderResourceView);
+            var hairNoiseView = hairNoise?.ShaderResourceView;
+            if (hairNoiseView != boundHairNoise)
+            {
+                context.PixelShader.SetShaderResource(8, hairNoiseView);
+                boundHairNoise = hairNoiseView;
+            }
             PSGeomVars.Vars.HardAlphaBlend = geom.HardAlphaBlend;
             PSGeomVars.Vars.AlphaMode = MaterialAlpha.Mode(shaderFile.Hash, (geom.DrawableGeom?.Shader?.RenderBucket ?? 0));
             // grass_batch has coverage alpha; COLOR0.a is a tint weight, not opacity.
@@ -852,7 +867,6 @@ namespace CodeWalker.Rendering
             PSGeomVars.Vars.heightBias = hb;
             PSGeomVars.Vars.UsePedSpecular = geom.UsePedSpecular ? 1u : 0u;
             PSGeomVars.Update(context);
-            PSGeomVars.SetPSCBuffer(context, 2);
 
             VSGeomVars.Vars.EnableTint = tintflag;
             VSGeomVars.Vars.TintYVal = tntpalind;
@@ -862,10 +876,13 @@ namespace CodeWalker.Rendering
             VSGeomVars.Vars.globalAnimUV0 = geom.globalAnimUV0;
             VSGeomVars.Vars.globalAnimUV1 = geom.globalAnimUV1;
             VSGeomVars.Update(context);
-            VSGeomVars.SetVSCBuffer(context, 4);
 
-            context.VertexShader.SetSampler(0, geom.IsFragment ? texsamplertntyft : texsamplertnt);
-            context.PixelShader.SetSampler(0, AnisotropicFilter ? texsampleranis : texsampler);
+            var tintSampler = geom.IsFragment ? texsamplertntyft : texsamplertnt;
+            if (tintSampler != boundTintSampler)
+            {
+                context.VertexShader.SetSampler(0, tintSampler);
+                boundTintSampler = tintSampler;
+            }
             if (usediff && texture != null)
             {
                 texture.SetPSResource(context, 0);

@@ -2662,6 +2662,12 @@ namespace CodeWalker
             { return; } //couldn't get a lock, try again next time
             try
             {
+                if (FrameBenchmark.Enabled)
+                {
+                    FrameBenchmark.Lap(FramePhase.LockWait);
+                    elapsed = FrameBenchmark.BeginFrame(Renderer, context, camEntity, gameFileCache, initialised);
+                }
+
                 // cache frequently accessed properties
                 bool isMouseSelectEnabled = MouseSelectEnabled;
 
@@ -2681,13 +2687,16 @@ namespace CodeWalker
                 UpdateWidgets();
 
                 BeginMouseHitTest();
+                FrameBenchmark.Lap(FramePhase.Update);
 
 
 
 
                 Renderer.BeginRender(context);
+                FrameBenchmark.Lap(FramePhase.BeginRender);
 
                 Renderer.RenderSkyAndClouds();
+                FrameBenchmark.Lap(FramePhase.Sky);
 
                 Renderer.SelectedDrawable = SelectedItem.Drawable;
 
@@ -2707,12 +2716,14 @@ namespace CodeWalker
                 {
                     RenderSingleItem();
                 }
+                FrameBenchmark.Lap(FramePhase.WorldExtras);
 
                 UpdateMouseHits();
 
                 RenderSelection();
 
                 RenderMoused();
+                FrameBenchmark.Lap(FramePhase.Selection);
 
                 Renderer.RenderQueued();
 
@@ -2724,16 +2735,25 @@ namespace CodeWalker
                 Renderer.RenderBounds(SelectionMode);
 
                 Renderer.RenderSelectionGeometry(SelectionMode);
+                FrameBenchmark.Lap(FramePhase.Overlays);
 
                 Renderer.RenderFinalPass();
+                FrameBenchmark.Lap(FramePhase.Post);
+                FrameBenchmark.GpuLap(context, GpuPhase.Post);
 
                 RenderEntityOutlines();
 
                 RenderMarkers();
 
                 RenderWidgets();
+                FrameBenchmark.Lap(FramePhase.Overlays);
 
                 Renderer.EndRender();
+                FrameBenchmark.Lap(FramePhase.CacheSync);
+                if (FrameBenchmark.Enabled)
+                {
+                    FrameBenchmark.EndScene(Renderer, context);
+                }
             }
             finally
             {
@@ -7874,14 +7894,21 @@ namespace CodeWalker
 
 
 
+        private volatile bool markerPanelUpdatePending; //only queue one update at a time, so a high FPS can't flood the UI thread
+
         private void UpdateMarkerSelectionPanelInvoke()
         {
             try
             {
                 if (IsDisposed || IsHandleCreated == false) return;
+                if (!SelectedMarkerPanel.Visible || markerPanelUpdatePending)
+                {
+                    return;
+                }
                 if (InvokeRequired)
                 {
-                    BeginInvoke(new Action(() => { UpdateMarkerSelectionPanel(); }));
+                    markerPanelUpdatePending = true;
+                    BeginInvoke(new Action(() => { markerPanelUpdatePending = false; UpdateMarkerSelectionPanel(); }));
                 }
                 else
                 {

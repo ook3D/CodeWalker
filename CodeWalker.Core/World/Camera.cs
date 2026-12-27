@@ -18,7 +18,8 @@ public class Camera(float smoothness, float sensitivity, float fov)
     public float ZoomCurrentTime = 0.0f;
     public float ZoomTargetTime = 2.0f;
     public float ZoomVelocity = 0.0f;
-    public float ZoomSpeed = 0.1f;
+    public float ZoomSpeed = 0.1f; //fraction of the remaining distance covered per 1/ZoomRate seconds
+    private const float ZoomRate = 240.0f;
     public float DpiScale = 1.0f; //render pixels per 96 DPI pixel, for things sized on screen
     public float Width = 1920.0f;
     public float Height = 1080.0f;
@@ -117,7 +118,7 @@ public class Camera(float smoothness, float sensitivity, float fov)
                 float y = currentTime*currentTime*currentTime; //powf(currentTime, 3.0f);
                 deltaDist *= y;
             }
-            CurrentDistance = CurrentDistance + deltaDist * ZoomSpeed;
+            CurrentDistance = CurrentDistance + deltaDist * (1.0f - (float)Math.Pow(1.0f - ZoomSpeed, elapsed * ZoomRate)); //same zoom speed at any FPS
 
             if (IsOrthographic || IsMapView)
             {

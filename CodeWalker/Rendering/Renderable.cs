@@ -29,6 +29,7 @@ namespace CodeWalker.Rendering
         public bool CastShadow;
         public bool IsInterior;
         public Vector2? AmbientScale;
+        public uint InstanceId; //same for all geometries of one submitted renderable, so its entity vars upload once. 0 = none
     }
     public struct RenderableGeometryInst
     {

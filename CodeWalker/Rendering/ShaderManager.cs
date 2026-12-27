@@ -6,6 +6,7 @@ using SharpDX.Direct3D11;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 
@@ -549,10 +550,16 @@ namespace CodeWalker.Rendering
             }
 
 
+            FrameBenchmark.Lap(FramePhase.GroupBatches);
+            FrameBenchmark.GpuLap(context, GpuPhase.SkyAndClear);
+
             if (shadows && (Shadowmap != null))
             {
                 RenderShadowmap(context);
             }
+            FrameBenchmark.ShadowDraws = GeometryCount;
+            FrameBenchmark.Lap(FramePhase.Shadow);
+            FrameBenchmark.GpuLap(context, GpuPhase.Shadow);
 
 
             if (DefScene != null)
@@ -627,6 +634,9 @@ namespace CodeWalker.Rendering
                 }
             }
 
+
+            FrameBenchmark.Lap(FramePhase.Solid);
+            FrameBenchmark.GpuLap(context, GpuPhase.Solid);
 
             RenderHair(context);
 
@@ -718,7 +728,8 @@ namespace CodeWalker.Rendering
             Basic.DecalMode = false;
             context.OutputMerger.DepthStencilState = dsEnabled;
 
-
+            FrameBenchmark.Lap(FramePhase.Forward);
+            FrameBenchmark.GpuLap(context, GpuPhase.Forward);
 
 
 
@@ -747,7 +758,8 @@ namespace CodeWalker.Rendering
 
             Basic.Deferred = false;
 
-
+            FrameBenchmark.Lap(FramePhase.Lights);
+            FrameBenchmark.GpuLap(context, GpuPhase.Lights);
 
 
 
@@ -813,6 +825,9 @@ namespace CodeWalker.Rendering
 
             context.OutputMerger.BlendState = bsDefault;
 
+
+            FrameBenchmark.Lap(FramePhase.Atmosphere);
+            FrameBenchmark.GpuLap(context, GpuPhase.Atmosphere);
 
             RenderedGeometries = GeometryCount;
 
@@ -1027,13 +1042,24 @@ namespace CodeWalker.Rendering
 
             VertexType vtyp = 0;
             bool vtypok = false;
-            for (int i = 0; i < batch.Count; i++)
+            uint instance = 0;
+            Vector2? ambient = null;
+            bool useambient = (shader != Shadow); //depth only, nothing reads it
+            foreach (ref var geom in CollectionsMarshal.AsSpan(batch))
             {
-                var geom = batch[i];
                 var gmodel = geom.Geom.Owner;
                 if (gmodel == null) continue;
-                shader.SetEntityVars(context, ref geom.Inst);
-                SetEntityAmbient(context, geom.Inst.AmbientScale ?? Vector2.One);
+                if ((geom.Inst.InstanceId != instance) || (instance == 0))
+                {
+                    instance = geom.Inst.InstanceId;
+                    shader.SetEntityVars(context, ref geom.Inst);
+                    var scale = geom.Inst.AmbientScale ?? Vector2.One;
+                    if (useambient && (scale != ambient))
+                    {
+                        ambient = scale;
+                        SetEntityAmbient(context, scale);
+                    }
+                }
 
                 if (gmodel != model)
                 {

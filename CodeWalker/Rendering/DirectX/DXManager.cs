@@ -192,6 +192,7 @@ namespace CodeWalker.Rendering
         private void Cleanup()
         {
             Running = false;
+            Thread.MemoryBarrier(); //the render thread sets Rendering then checks Running, so one of us must see the other
             int count = 0;
             while (Rendering && (count < 1000))
             {
@@ -352,7 +353,7 @@ namespace CodeWalker.Rendering
                 //throttle FPS when the app isn't active - but only for top-level forms. A hosted viewport
                 //(TopLevel==false, e.g. embedded in a WPF window via WindowsFormsHost) never owns Form.ActiveForm,
                 //so this would otherwise sleep every frame and peg the preview at ~10 FPS.
-                if (dxform.Form.TopLevel && (Form.ActiveForm == null))
+                if (dxform.Form.TopLevel && (Form.ActiveForm == null) && !FrameBenchmark.Enabled)
                 {
                     Thread.Sleep(100); //reduce the FPS when the app isn't active (maybe this should be configurable?)
                     if (context.IsDisposed) return; //if form closed while sleeping (eg from rightclick on taskbar)
@@ -363,6 +364,12 @@ namespace CodeWalker.Rendering
                 {
                     Thread.Sleep(10); //don't hog CPU when not able to render...
                     continue;
+                }
+                if (!Running)
+                {
+                    Monitor.Exit(syncroot);
+                    Rendering = false;
+                    return; //cleanup has started, so the device could be disposed at any time
                 }
 
                 bool ok = true;
@@ -390,11 +397,15 @@ namespace CodeWalker.Rendering
 
                     try
                     {
-                        swapchain.Present(1, PresentFlags.None);
+                        swapchain.Present(0, PresentFlags.None); //no vsync
                     }
                     catch (Exception ex)
                     {
                         MessageBox.Show("Error presenting swap chain!\n" + ex.ToString());
+                    }
+                    if (FrameBenchmark.Enabled)
+                    {
+                        FrameBenchmark.EndFrame();
                     }
                 }
 

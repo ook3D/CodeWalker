@@ -220,6 +220,13 @@ namespace CodeWalker.Rendering
             VSSceneVars.Vars.WindVector = WindVector;
             VSSceneVars.Update(context);
             VSSceneVars.SetVSCBuffer(context, 0);
+
+            //same for every geometry
+            VSEntityVars.SetVSCBuffer(context, 1);
+            GeomVars.SetPSCBuffer(context, 0);
+            GeomVars.SetVSCBuffer(context, 3);
+            context.VertexShader.SetSampler(0, texsamplerc);
+            context.PixelShader.SetSampler(0, texsampler);
         }
 
         public override void SetEntityVars(DeviceContext context, ref RenderableInst rend)
@@ -231,7 +238,6 @@ namespace CodeWalker.Rendering
             VSEntityVars.Vars.HasTransforms = rend.Renderable.HasTransforms ? 1u : 0;
             VSEntityVars.Vars.TintPaletteIndex = rend.TintPaletteIndex;
             VSEntityVars.Update(context);
-            VSEntityVars.SetVSCBuffer(context, 1);
         }
 
         public override void SetModelVars(DeviceContext context, RenderableModel model)
@@ -367,12 +373,7 @@ namespace CodeWalker.Rendering
                 geom.TreeAlphaScale, geom.TreeAlphaTest);
             GeomVars.Vars.WindOverrideParams = geom.WindOverrideParams;
             GeomVars.Update(context);
-            GeomVars.SetPSCBuffer(context, 0);
-            GeomVars.SetVSCBuffer(context, 3);
 
-            context.VertexShader.SetSampler(0, texsamplerc);
-            context.PixelShader.SetSampler(0, texsampler);
-            //context.PixelShader.SetSampler(1, texsamplerc);
             if (usediff && texture != null)
             {
                 texture.SetPSResource(context, 0);

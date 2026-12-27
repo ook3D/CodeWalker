@@ -219,6 +219,10 @@ namespace CodeWalker.Rendering
         {
             return textures.Get(texture);
         }
+        public RenderableTexture GetRenderableTexture(Texture texture, RenderableTexture? current)
+        {
+            return textures.Get(texture, current);
+        }
         public RenderableBoundComposite GetRenderableBoundComp(Bounds bound)
         {
             return boundcomps.Get(bound);
@@ -459,6 +463,21 @@ namespace CodeWalker.Rendering
                 unloaded++;
             }
 
+        }
+
+        //current is what the caller got for this slot last time. A loaded item is still the cached one: every removal
+        //from cacheitems unloads the item first or straight after, all on the render thread.
+        public TVal Get(TKey key, TVal? current)
+        {
+            if ((current == null) || !current.IsLoaded || !ReferenceEquals(current.Key, key))
+            {
+                return Get(key);
+            }
+            if (Volatile.Read(ref current.LastUseTime) != LastFrameTime)
+            {
+                Interlocked.Exchange(ref current.LastUseTime, LastFrameTime);
+            }
+            return current;
         }
 
         [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(key))]

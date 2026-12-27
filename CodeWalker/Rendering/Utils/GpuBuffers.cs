@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 using SharpDX.DXGI;
@@ -19,6 +21,8 @@ namespace CodeWalker.Rendering
         public Buffer? Buffer;
         public T Vars;
         public bool Flag;//for external use
+        private T uploaded; //what the GPU buffer holds, once hasUploaded is set
+        private bool hasUploaded;
         public GpuVarsBuffer(Device device)
         {
             Size = System.Runtime.InteropServices.Marshal.SizeOf<T>();// (sizeof(T));
@@ -34,6 +38,12 @@ namespace CodeWalker.Rendering
         }
         public void Update(DeviceContext context)
         {
+            //most draws repeat the previous values, and comparing them is far cheaper than another map/discard
+            if (hasUploaded && AsBytes(ref Vars).SequenceEqual(AsBytes(ref uploaded)))
+            {
+                return;
+            }
+            hasUploaded = false;
             try
             {
                 var dataBox = context.MapSubresource(Buffer, 0, MapMode.WriteDiscard, MapFlags.None);
@@ -45,8 +55,14 @@ namespace CodeWalker.Rendering
                 {
                     context.UnmapSubresource(Buffer, 0);
                 }
+                uploaded = Vars;
+                hasUploaded = true;
             }
             catch { } //not much we can do about this except ignore it..
+        }
+        private static ReadOnlySpan<byte> AsBytes(ref T value)
+        {
+            return MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<T, byte>(ref value), Unsafe.SizeOf<T>());
         }
         public void SetVSCBuffer(DeviceContext context, int slot)
         {

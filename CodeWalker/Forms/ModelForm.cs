@@ -151,6 +151,7 @@ namespace CodeWalker.Forms
         private int clipDictLoadVersion;
         bool SuppressMrfNodeSelection;
         long MrfNextTimeUiUpdate;
+        long ParticleNextStatsUpdate;
         TabPage? MrfTabPage;
         TreeView? MrfTreeView;
         PropertyGrid? MrfPropertyGrid;
@@ -1827,8 +1828,10 @@ namespace CodeWalker.Forms
                 particleEffect.TimeScale = particleTimeScale;
                 particleEffect.Update(elapsed);
 
-                if (ParticleStatsLabel != null)
+                var now = Environment.TickCount64;
+                if ((ParticleStatsLabel != null) && (now >= ParticleNextStatsUpdate))
                 {
+                    ParticleNextStatsUpdate = now + 100;
                     int count = particleEffect.TotalParticleCount();
                     try { BeginInvoke(new Action(() => { ParticleStatsLabel.Text = "Particles: " + count.ToString(); })); }
                     catch { }

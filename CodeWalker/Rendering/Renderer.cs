@@ -195,6 +195,45 @@ namespace CodeWalker.Rendering
         //mouse deltas are physical pixels; drag sensitivities are tuned for 96 DPI ones
         public float DpiScale => (Form?.Form.DeviceDpi ?? 96) / 96.0f; //no form in tests
 
+        internal System.Windows.Forms.Form OwnerForm => Form.Form;
+
+        //fixes the clock that drives animation, wind and water, for repeatable captures
+        internal void PinClock(double time)
+        {
+            currentRealTime = time;
+            currentWindTime = (float)(time % 200.0);
+        }
+
+        //draw order follows streaming order, which decides coplanar surfaces: sort it, for repeatable captures
+        internal void SortDrawOrder()
+        {
+            static IOrderedEnumerable<YmapEntityDef> Sorted(IEnumerable<YmapEntityDef> ents) =>
+                ents.OrderBy(e => e.Ymap?.Name, StringComparer.Ordinal).ThenBy(e => e.Index);
+            static void SortChildren(YmapEntityDef ent)
+            {
+                if (ent.LodManagerChildren is not { } children)
+                {
+                    return;
+                }
+                ent.LodManagerChildren = new LinkedList<YmapEntityDef>(Sorted(children));
+                foreach (var child in children)
+                {
+                    SortChildren(child);
+                }
+            }
+            var roots = Sorted(LodManager.RootEntities.Keys).ToArray();
+            LodManager.RootEntities.Clear();
+            foreach (var root in roots)
+            {
+                LodManager.RootEntities[root] = root;
+                SortChildren(root);
+            }
+            foreach (var bucket in shaders.RenderBuckets)
+            {
+                bucket.Batches.Clear();
+            }
+        }
+
         public bool Init()
         {
             return dxman.Init(Form, false);
@@ -2148,6 +2187,7 @@ namespace CodeWalker.Rendering
                 VisibleYmaps.Add(ymap);
             }
             RenderWorldAdjustMapViewCamera();
+            FrameBenchmark.Lap(FramePhase.VisibleYmaps);
 
 
             LodManager.MaxLOD = renderworldMaxLOD;
@@ -2163,6 +2203,7 @@ namespace CodeWalker.Rendering
             {
                 renderableCache.InvalidateImmediate(updatelodlights);
             }
+            FrameBenchmark.Lap(FramePhase.LodUpdate);
 
 
             var ents = LodManager.VisibleLeaves;
@@ -2312,6 +2353,8 @@ namespace CodeWalker.Rendering
             }
             foreach (var arch in expiredPendingRenders) pendingArchetypeRenders.Remove(arch);
             expiredPendingRenders.Clear();
+            FrameBenchmark.Entities = RenderEntities.Count;
+            FrameBenchmark.Lap(FramePhase.EntitySubmit);
 
             RenderWorldYmapExtras();
 
@@ -3752,6 +3795,8 @@ namespace CodeWalker.Rendering
             return RenderRenderable(rndbl, arche, entity);
         }
 
+        private uint lastInstanceId;
+
         private bool RenderRenderable(Renderable? rndbl, Archetype? arche, YmapEntityDef? entity)
         {
             //enqueue a single renderable for rendering.
@@ -3907,6 +3952,11 @@ namespace CodeWalker.Rendering
                 rginst.Inst.CastShadow = true;
                 rginst.Inst.IsInterior = entity?.MloParent != null;
                 rginst.Inst.AmbientScale = InteriorLighting.GetAmbientScale(arche, entity, weather.TimecycleMods?.Dict);
+                if (++lastInstanceId == 0)
+                {
+                    lastInstanceId = 1; //0 means no id
+                }
+                rginst.Inst.InstanceId = lastInstanceId;
 
 
                 RenderableModel[] models = isselected ? rndbl.AllModels : rndbl.HDModels;
@@ -4656,7 +4706,7 @@ namespace CodeWalker.Rendering
 
                             if (ttex != null) //ensure renderable texture
                             {
-                                rdtex = renderableCache.GetRenderableTexture(ttex);
+                                rdtex = renderableCache.GetRenderableTexture(ttex, geom.RenderableTextures[i]);
                             }
 
                             //if ((rdtex != null) && (rdtex.IsLoaded == false))
@@ -4701,7 +4751,7 @@ namespace CodeWalker.Rendering
                                 }
                                 if (hdtex != null)
                                 {
-                                    rhdtex = renderableCache.GetRenderableTexture(hdtex);
+                                    rhdtex = renderableCache.GetRenderableTexture(hdtex, geom.RenderableTexturesHD[i]);
                                 }
                             }
                             geom.RenderableTexturesHD[i] = rhdtex;
@@ -5056,10 +5106,11 @@ namespace CodeWalker.Rendering
 
 
 
-        //frames a LOD entity has spent inside its child LOD distance with children still missing. Reporting on
-        //the first frame just catches streaming; a chunk still stuck seconds later is the real fault.
-        private readonly Dictionary<YmapEntityDef, int> lodChildPending = [];
-        private const int lodChildStuckFrames = 300;
+        //when each LOD entity was first seen inside its child LOD distance with children still missing (-1 once
+        //reported). Reporting on the first frame just catches streaming; a chunk still stuck seconds later is
+        //the real fault.
+        private readonly Dictionary<YmapEntityDef, long> lodChildPending = [];
+        private const long lodChildStuckTime = 5000; //ms
 
         private LinkedList<YmapEntityDef>? GetEntityChildren(YmapEntityDef ent)
         {
@@ -5082,8 +5133,13 @@ namespace CodeWalker.Rendering
                 {
                     lodChildPending.Remove(ent); //out of range - unconnected children are just normal streaming
                 }
-                else if (++CollectionsMarshal.GetValueRefOrAddDefault(lodChildPending, ent, out _) == lodChildStuckFrames)
+                else if (!lodChildPending.TryGetValue(ent, out var pendingSince))
                 {
+                    lodChildPending[ent] = Environment.TickCount64;
+                }
+                else if ((pendingSince >= 0) && ((Environment.TickCount64 - pendingSince) >= lodChildStuckTime))
+                {
+                    lodChildPending[ent] = -1;
                     var ymap = ent.Ymap;
                     var kids = new List<string>();
                     foreach (var kvp in CurrentYmaps)
