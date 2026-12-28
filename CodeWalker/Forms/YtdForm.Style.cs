@@ -139,8 +139,18 @@ namespace CodeWalker.Forms
             SelTextureNameTextBox.ForeColor = theme.Fore;
             NameFieldPanel.Paint += (s, e) =>
             {
-                using var pen = new Pen(SelTextureNameTextBox.Focused ? theme.Accent : theme.FieldBorder);
-                e.Graphics.DrawRectangle(pen, 0, 0, NameFieldPanel.Width - 1, NameFieldPanel.Height - 1);
+                var edge = SelTextureNameTextBox.Focused ? theme.Accent : theme.FieldBorder;
+                if (!theme.FlatToolStrip)
+                {
+                    using var pen = new Pen(edge);
+                    e.Graphics.DrawRectangle(pen, 0, 0, NameFieldPanel.Width - 1, NameFieldPanel.Height - 1);
+                    return;
+                }
+                var r = NameFieldPanel.ClientRectangle;
+                var radius = LogicalToDeviceUnits(ThemeShapes.ControlRadius);
+                e.Graphics.Clear(theme.HeaderBack);
+                ThemeShapes.Fill(e.Graphics, theme.Field, r, radius);
+                ThemeShapes.Stroke(e.Graphics, edge, r, radius);
             };
 
             BottomBarPanel.Height = LogicalToDeviceUnits(40);
@@ -351,14 +361,23 @@ namespace CodeWalker.Forms
                 if (active)
                 {
                     var line = LogicalToDeviceUnits(2);
-                    using var accent = new SolidBrush(theme.Accent);
-                    e.Graphics.FillRectangle(accent, 0, Height - line, Width, line);
+                    if (theme.FlatToolStrip)
+                    {
+                        line = LogicalToDeviceUnits(3);
+                        var side = LogicalToDeviceUnits(6);
+                        ThemeShapes.Fill(e.Graphics, theme.Accent, new Rectangle(side, Height - line, Width - side * 2, line), line / 2.0f);
+                    }
+                    else
+                    {
+                        using var accent = new SolidBrush(theme.Accent);
+                        e.Graphics.FillRectangle(accent, 0, Height - line, Width, line);
+                    }
                 }
                 if (Focused && ShowFocusCues)
                 {
-                    using var pen = new Pen(theme.TextDim);
                     var inset = LogicalToDeviceUnits(3);
-                    e.Graphics.DrawRectangle(pen, inset, inset, Width - inset * 2 - 1, Height - inset * 2 - 1);
+                    var radius = theme.FlatToolStrip ? LogicalToDeviceUnits(ThemeShapes.ControlRadius) : 0;
+                    ThemeShapes.Stroke(e.Graphics, theme.TextDim, new Rectangle(inset, inset, Width - inset * 2, Height - inset * 2), radius);
                 }
                 TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, active ? theme.Fore : theme.TextDim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
             }

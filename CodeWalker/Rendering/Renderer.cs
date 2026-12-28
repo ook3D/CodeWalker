@@ -34,6 +34,7 @@ namespace CodeWalker.Rendering
 
         private double currentRealTime = 0;
         private float currentElapsedTime = 0;
+        private double frameSeconds = 0; //real frame time, limited like the renderable cache clock
         private int framecount = 0;
         private float fcelapsed = 0.0f;
         private int fps = 0;
@@ -306,6 +307,7 @@ namespace CodeWalker.Rendering
                 framecount = 0;
                 fcelapsed -= 0.5f;
             }
+            frameSeconds = Math.Min(elapsed, RenderableCache.MaxFrameStep);
             if (elapsed > 0.1f) elapsed = 0.1f;
             currentRealTime += elapsed;
             currentElapsedTime = elapsed;
@@ -2189,6 +2191,18 @@ namespace CodeWalker.Rendering
 
 
 
+        //entities to touch this frame, so a full rotation takes about 0.4 of the cache time at most
+        public static int PrefetchRequestCount(int count, double frameSeconds, double cacheTime)
+        {
+            int minimum = Math.Min(32, count);
+            if (cacheTime <= 0)
+            {
+                return minimum;
+            }
+            double needed = Math.Ceiling(count * frameSeconds / (0.4 * cacheTime));
+            return (int)Math.Clamp(needed, minimum, count);
+        }
+
         public void RenderWorld(Dictionary<MetaHash, YmapFile> renderworldVisibleYmapDict, IEnumerable<Entity>? spaceEnts)
         {
             renderworldentities.Clear();
@@ -2338,8 +2352,9 @@ namespace CodeWalker.Rendering
 
             // Visible requests have priority. Rotate bounded speculative requests so a
             // large scene cannot submit its entire next LOD level in one frame.
+            // It stays at 32 at high fps, and grows at low fps so nothing expires between turns.
             var prefetch = LodManager.PrefetchEntities;
-            int requestCount = Math.Min(32, prefetch.Count);
+            int requestCount = PrefetchRequestCount(prefetch.Count, frameSeconds, renderableCache.CacheTime);
             for (int i = 0; i < requestCount; i++)
             {
                 streamingPrefetchCursor %= prefetch.Count;

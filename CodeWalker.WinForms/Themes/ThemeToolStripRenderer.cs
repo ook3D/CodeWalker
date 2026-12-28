@@ -2,6 +2,7 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Runtime.CompilerServices;
 using System.Windows.Forms;
 
 namespace CodeWalker.WinForms.Themes
@@ -64,16 +65,57 @@ namespace CodeWalker.WinForms.Themes
             UseGlassOnMenuStrip = false;// true;
         }
 
-        private void FillFlat(Graphics g, ToolStrip? strip, Rectangle rect, Color color)
+        private static void FillFlat(Graphics g, ToolStrip? strip, Rectangle rect, Color color)
         {
-            var radius = 3.0f * (strip?.DeviceDpi ?? 96) / 96.0f;
-            var mode = g.SmoothingMode;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var brush = new SolidBrush(color))
+            ThemeShapes.Fill(g, color, rect, Scale(strip, ThemeShapes.ControlRadius));
+        }
+
+        private static int Scale(ToolStrip? strip, int value) => value * (strip?.DeviceDpi ?? 96) / 96;
+
+        //menus and drop downs whose window DWM rounds, with its own border
+        private static readonly ConditionalWeakTable<ToolStripDropDown, StrongBox<bool>> Popups = new ConditionalWeakTable<ToolStripDropDown, StrongBox<bool>>();
+
+        private static void Popup_Changed(object? sender, EventArgs e)
+        {
+            var menu = (ToolStripDropDown)sender!;
+            if (!menu.IsHandleCreated || !Popups.TryGetValue(menu, out var rounded)) { return; }
+            var theme = (menu.Renderer as ThemeToolStripRenderer)?._theme;
+            var flat = theme?.FlatToolStrip ?? false;
+            rounded.Value = ThemeNative.RoundPopup(menu.Handle, flat ? theme!.MenuBorder : null) && flat;
+        }
+
+        private static bool IsRounded(ToolStrip strip) => (strip is ToolStripDropDown menu) && Popups.TryGetValue(menu, out var rounded) && rounded.Value;
+
+        protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
+        {
+            if (!_theme.FlatToolStrip)
             {
-                FillRoundRectangle(g, brush, rect.X, rect.Y, rect.Width, rect.Height, radius);
+                base.OnRenderItemCheck(e);
+                return;
             }
-            g.SmoothingMode = mode;
+            var r = e.ImageRectangle;
+            if (e.Item.Image != null)
+            {
+                r.Inflate(Scale(e.ToolStrip, 2), Scale(e.ToolStrip, 2));
+                FillFlat(e.Graphics, e.ToolStrip, r, _theme.PopupCheckBack); //behind the item's own picture
+                return;
+            }
+            var size = Math.Min(Scale(e.ToolStrip, 14), Math.Min(r.Width, r.Height));
+            var box = new Rectangle(r.X + ((r.Width - size) / 2), r.Y + ((r.Height - size) / 2), size, size);
+            var state = (e.Item as ToolStripMenuItem)?.CheckState ?? CheckState.Checked;
+            ThemeStyle.DrawCheckBox(e.Graphics, box, (state == CheckState.Indeterminate) ? null : true, e.Item.Enabled, false, _theme);
+        }
+
+        protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+        {
+            if (!_theme.FlatToolStrip || !(e.ToolStrip is ToolStripDropDown))
+            {
+                base.OnRenderSeparator(e);
+                return;
+            }
+            var inset = Scale(e.ToolStrip, 8);
+            using var brush = new SolidBrush(_theme.MenuBorder);
+            e.Graphics.FillRectangle(brush, inset - e.Item.Bounds.X, e.Item.Height / 2, e.ToolStrip.Width - (inset * 2), 1);
         }
 
         protected override void OnRenderItemImage(ToolStripItemImageRenderEventArgs e)
@@ -100,8 +142,15 @@ namespace CodeWalker.WinForms.Themes
             {
                 if (e.Item.Selected || e.Item.Pressed)
                 {
-                    var top = e.Item.Owner is MenuStrip;
-                    FillFlat(e.Graphics, e.ToolStrip, new Rectangle(2, 0, e.Item.Width - 4, e.Item.Height), top ? _theme.MenuHovered : _theme.PopupHovered);
+                    if (e.Item.Owner is MenuStrip)
+                    {
+                        FillFlat(e.Graphics, e.ToolStrip, new Rectangle(2, 0, e.Item.Width - 4, e.Item.Height), _theme.MenuHovered);
+                    }
+                    else if (e.ToolStrip != null)
+                    {
+                        var inset = Scale(e.ToolStrip, 4);
+                        FillFlat(e.Graphics, e.ToolStrip, new Rectangle(inset - e.Item.Bounds.X, 0, e.ToolStrip.Width - (inset * 2), e.Item.Height), _theme.PopupHovered);
+                    }
                 }
                 return;
             }
@@ -139,6 +188,7 @@ namespace CodeWalker.WinForms.Themes
             {
                 return;
             }
+            if (_theme.FlatToolStrip && IsRounded(e.ToolStrip)) { return; } //DWM draws the border
             if (!(e.ToolStrip is StatusStrip))
             {
                 if (e.ToolStrip is MenuStrip)
@@ -436,6 +486,13 @@ namespace CodeWalker.WinForms.Themes
         {
             base.Initialize(toolStrip);
             toolStrip.GripMargin = new Padding(toolStrip.GripMargin.All + 1);
+            if ((toolStrip is ToolStripDropDown menu) && _theme.FlatToolStrip && !Popups.TryGetValue(menu, out _))
+            {
+                Popups.Add(menu, new StrongBox<bool>());
+                menu.HandleCreated += Popup_Changed;
+                menu.RendererChanged += Popup_Changed;
+                Popup_Changed(menu, EventArgs.Empty);
+            }
         }
 
         protected override void OnRenderOverflowButtonBackground(ToolStripItemRenderEventArgs e)
@@ -551,79 +608,6 @@ namespace CodeWalker.WinForms.Themes
         private static void DrawRectangle(Graphics graphics, Rectangle rect, Color brushBegin, Color brushEnd, Color penColor, bool glass)
         {
             DrawRectangle(graphics, rect, brushBegin, Color.Empty, brushEnd, penColor, glass);
-        }
-
-        private static void FillRoundRectangle(Graphics graphics, Brush brush, float x, float y, float width, float height, float radius)
-        {
-            using GraphicsPath roundedRect = GetRoundedRect(new RectangleF(x, y, width, height), radius);
-            graphics.FillPath(brush, roundedRect);
-        }
-
-        private static GraphicsPath GetRoundedRect(RectangleF baseRect, float radius)
-        {
-            if (radius <= 0f)
-            {
-                GraphicsPath graphicsPath = new GraphicsPath();
-                graphicsPath.AddRectangle(baseRect);
-                graphicsPath.CloseFigure();
-                return graphicsPath;
-            }
-
-            if ((double)radius >= (double)Math.Min(baseRect.Width, baseRect.Height) / 2.0)
-            {
-                return GetCapsule(baseRect);
-            }
-
-            float num = radius * 2f;
-            RectangleF rect = new RectangleF(size: new SizeF(num, num), location: baseRect.Location);
-            GraphicsPath graphicsPath2 = new GraphicsPath();
-            graphicsPath2.AddArc(rect, 180f, 90f);
-            rect.X = baseRect.Right - num;
-            graphicsPath2.AddArc(rect, 270f, 90f);
-            rect.Y = baseRect.Bottom - num;
-            graphicsPath2.AddArc(rect, 0f, 90f);
-            rect.X = baseRect.Left;
-            graphicsPath2.AddArc(rect, 90f, 90f);
-            graphicsPath2.CloseFigure();
-            return graphicsPath2;
-        }
-
-        private static GraphicsPath GetCapsule(RectangleF baseRect)
-        {
-            GraphicsPath graphicsPath = new GraphicsPath();
-            try
-            {
-                if (baseRect.Width > baseRect.Height)
-                {
-                    float height = baseRect.Height;
-                    RectangleF rect = new RectangleF(size: new SizeF(height, height), location: baseRect.Location);
-                    graphicsPath.AddArc(rect, 90f, 180f);
-                    rect.X = baseRect.Right - height;
-                    graphicsPath.AddArc(rect, 270f, 180f);
-                }
-                else if (baseRect.Width < baseRect.Height)
-                {
-                    float height = baseRect.Width;
-                    RectangleF rect = new RectangleF(size: new SizeF(height, height), location: baseRect.Location);
-                    graphicsPath.AddArc(rect, 180f, 180f);
-                    rect.Y = baseRect.Bottom - height;
-                    graphicsPath.AddArc(rect, 0f, 180f);
-                }
-                else
-                {
-                    graphicsPath.AddEllipse(baseRect);
-                }
-            }
-            catch
-            {
-                graphicsPath.AddEllipse(baseRect);
-            }
-            finally
-            {
-                graphicsPath.CloseFigure();
-            }
-
-            return graphicsPath;
         }
 
         private static void SafelyDrawLinearGradient(Rectangle rectangle, Color startColor, Color endColor, LinearGradientMode mode, Graphics graphics)

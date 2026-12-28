@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Reflection;
 using CodeWalker.Rendering;
 using SharpDX.Direct3D11;
 using Xunit;
@@ -120,6 +122,93 @@ public class RenderableCacheTests
         Assert.Equal(0, cache.CacheUse);
         cache.UnloadProc();
         Assert.Equal(0, cache.CurrentLoadedCount);
+    }
+
+    [Fact]
+    public void ItemTouchedOnEveryRotationSurvivesAtLowFrameRate()
+    {
+        var cache = new RenderableCacheLookup<string, TestItem>(100, 1);
+        var item = cache.Get("model");
+        cache.LoadProc(null!, 1);
+        for (int frame = 0; frame < 100; frame++)
+        {
+            if (frame % 4 == 0)
+            {
+                Assert.Same(item, cache.Get("model"));
+            }
+            Frame(cache, 0.1);
+        }
+        Assert.False(item.Disposed);
+        Assert.Equal(1, cache.CurrentLoadedCount);
+    }
+
+    [Fact]
+    public void LongGapWithoutFramesDoesNotEvict()
+    {
+        var cache = new RenderableCacheLookup<string, TestItem>(100, 1);
+        var item = cache.Get("model");
+        cache.LoadProc(null!, 1);
+        Frame(cache, 3600);
+        Assert.False(item.Disposed);
+        Assert.Equal(1, cache.CurrentLoadedCount);
+    }
+
+    [Fact]
+    public void ItemNotTouchedForOverCacheTimeOfFramesIsEvicted()
+    {
+        var cache = new RenderableCacheLookup<string, TestItem>(100, 1);
+        var item = cache.Get("model");
+        cache.LoadProc(null!, 1);
+        for (int frame = 0; frame < 9; frame++)
+        {
+            Frame(cache, 0.1);
+        }
+        Assert.False(item.Disposed);
+        for (int frame = 0; frame < 3; frame++)
+        {
+            Frame(cache, 0.1);
+        }
+        Assert.True(item.Disposed);
+        Assert.Equal(0, cache.CurrentCacheCount);
+    }
+
+    [Theory]
+    [InlineData(0, 0.1, 0)]
+    [InlineData(10, 0.25, 10)]
+    [InlineData(2000, 1.0 / 600, 32)]
+    [InlineData(1000, 0.01, 32)]
+    public void PrefetchCountStaysSmallAtHighFrameRates(int count, double frameSeconds, int expected)
+    {
+        Assert.Equal(expected, Renderer.PrefetchRequestCount(count, frameSeconds, 1));
+    }
+
+    [Theory]
+    [InlineData(0.1)]
+    [InlineData(0.25)]
+    public void PrefetchRotationStaysUnderCacheTimeAtLowFrameRates(double frameSeconds)
+    {
+        foreach (int count in new[] { 33, 300, 1000, 5000 })
+        {
+            int perFrame = Renderer.PrefetchRequestCount(count, frameSeconds, 1);
+            int frames = (count + perFrame - 1) / perFrame;
+            // whole frames, so the 0.4 target can be passed by less than one frame
+            Assert.True(frames * frameSeconds < 0.4 + frameSeconds);
+        }
+    }
+
+    [Fact]
+    public void PrefetchCountIgnoresMissingCacheTime()
+    {
+        Assert.Equal(32, Renderer.PrefetchRequestCount(1000, 0.1, 0));
+    }
+
+    // One frame, with the given real time since the previous one.
+    private static void Frame(RenderableCacheLookup<string, TestItem> cache, double seconds)
+    {
+        var stamp = cache.GetType().GetField("lastSyncStamp", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        stamp.SetValue(cache, Stopwatch.GetTimestamp() - (long)(seconds * Stopwatch.Frequency));
+        cache.UnloadProc();
+        cache.RenderThreadSync(null!);
     }
 
     public class TestItem : RenderableCacheItem<string>

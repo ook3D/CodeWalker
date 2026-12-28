@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading;
 
 namespace CodeWalker
@@ -10,6 +11,9 @@ namespace CodeWalker
         public long CurrentMemoryUsage = 0;
         public double CacheTime = 10.0; //seconds to keep something that's not used
         public DateTime CurrentTime = DateTime.Now;
+        //most seconds CurrentTime may advance per BeginFrame; unlimited means it follows DateTime.Now
+        public double MaxFrameStep = double.PositiveInfinity;
+        private long lastFrameStamp = Stopwatch.GetTimestamp();
 
         private readonly LinkedList<TVal> loadedList = new();
         private readonly Dictionary<TKey, LinkedListNode<TVal>> loadedListDict = new();
@@ -37,7 +41,12 @@ namespace CodeWalker
 
         public void BeginFrame()
         {
-            CurrentTime = DateTime.Now;
+            long stamp = Stopwatch.GetTimestamp();
+            double elapsed = Stopwatch.GetElapsedTime(lastFrameStamp, stamp).TotalSeconds;
+            lastFrameStamp = stamp;
+            CurrentTime = double.IsPositiveInfinity(MaxFrameStep)
+                ? DateTime.Now
+                : CurrentTime.AddSeconds(Math.Min(elapsed, MaxFrameStep));
             Compact();
         }
 

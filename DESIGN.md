@@ -24,7 +24,11 @@ add a token instead. The Windows theme fills the same tokens with system colours
 | row-hover | `#333333` | hovered row; `#3D3D3D` for a hovered button or toolbar item |
 | selection | `#2F4F73` | selected rows with focus, checked toggles |
 | selection-idle | `#3D3D3D` | selected rows without focus |
-| accent | `#6C9FD6` | links, focus border, slider fill, checked check box |
+| accent | `#6C9FD6` | links, focus border, slider fill, checked check box; `#86B3E3` under the pointer |
+| check-border | `#707070` | outline of an unchecked check box or radio button; `#969696` hovered |
+| check-disabled | `#4A4A4A` | fill of a disabled check box that is on, disabled slider fill |
+| field-hover | `#323232` | hovered check box, radio button or drop-down; its border `#565656` |
+| button-edge | `#464646` | outline of a button, slider channel |
 | text | `#E4E4E4` | names, values, menus |
 | text-dim | `#A0A0A0` | labels next to values, secondary columns, status messages, empty states |
 | text-hint | system grey | placeholder text (`TextBox.PlaceholderText` has no colour of its own) |
@@ -52,10 +56,12 @@ Assets.
 | rows (lists and trees) | 25 high |
 | row icon | 16 to 18 wide, starts 11 from the left edge; the name starts at 38 |
 | status bar | 26 high, text starts 11 from the left edge |
-| buttons on a surface | 26 high, header fill, no border, 10 side padding |
-| radius | 3 on toolbar fills and buttons, 0 elsewhere |
+| buttons on a surface | 26 high, header fill, 1 px button-edge outline, 10 side padding |
+| radius | 4 on buttons, boxes, drop-downs and highlights; 3 on check boxes; 8 on panels over the 3D view (`ThemeShapes`) |
+| popups | menus and open drop-downs take the small Windows 11 corners; square on Windows 10 |
 
-Panels run edge to edge: no padding or borders around lists. No etched or bevelled lines anywhere.
+Panels run edge to edge: no padding or borders around lists. No etched or bevelled lines anywhere. Corners show what is
+behind the control and are always anti-aliased.
 
 ## Explorer window
 
@@ -78,7 +84,7 @@ Same palette, type and sizes; the theme is the explorer's, read when the window 
 | menu row, toolbar, status bar | as in the explorer; toolbar: save (split), then add, remove, replace |
 | texture list | flat rows with the image icon, size column dimmed; name takes the free width until a column is dragged |
 | header strip on the right | header colour, as high as the list's column header; tabs Texture and Details at the left, Name and its field at the right, the field as high as the strip allows |
-| tabs | active: text and a 2 high accent line at the bottom; others text-dim; header-hover fill under the pointer |
+| tabs | active: text and a rounded 3 high accent bar at the bottom, 6 in from the sides; others text-dim; header-hover fill under the pointer |
 | bottom bar | 40 high, bar colour: Mip drop-down ("0: 1024 x 1024") at the left, Zoom at the right |
 | preview | checkerboard of surface and header colour, 8 squares |
 | minimum size | 660 x 420 client; list at least 220, preview side at least 420 |
@@ -93,7 +99,11 @@ Controls added later are styled too. A context menu that is not assigned to a co
 | Element | Value |
 |---|---|
 | surface | forms, pages, lists and trees use surface; boxes use field; read-only boxes surface with text-dim |
-| buttons | header fill, radius 3, no border; hover, pressed, disabled and focus differ |
+| buttons | header fill, radius 4, button-edge outline; hover, pressed, disabled and focus differ |
+| check boxes, radio buttons | accent fill with a dark tick or dot when on; keyboard focus is an accent ring, not the hover look |
+| drop-downs | rows 24 high, inset rounded highlight, a 3 wide accent bar on the current value |
+| list boxes | inset rounded selection, selection-idle without focus |
+| sliders | channel 4 high, accent up to a round 16 thumb, no tick marks |
 | tabs | as in the texture window; the focus rectangle shows only with keyboard cues |
 | project window | menu row 29, toolbar 40 with glyphs, tree rows as in the explorer |
 | dock chrome | neutral greys; the active document tab has a 2 high accent line |
@@ -103,6 +113,12 @@ dpi units under one scale transform.
 
 A panel docked below its design size scrolls instead of squashing its anchored controls; one that is a single docked
 fill control overrides `ScrollsWhenSmall`. Layouts assume `AnchorLayoutV2`, which the exes and the WinForms tests set.
+
+## Panels over the 3D view
+
+The tools panel, toolbar, console, marker panel and subtitle float over the picture with rounded corners
+(`ViewPanelStyle.Round`): a region cuts them and a 1 px line just inside hides its steps. Nothing inside may lie over that
+line. The World tab sets its rows in code: 26 apart, groups 10 further.
 
 ## States
 

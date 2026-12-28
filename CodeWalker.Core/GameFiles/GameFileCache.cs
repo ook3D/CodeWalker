@@ -3000,6 +3000,13 @@ namespace CodeWalker.GameFiles
         }
 
 
+        //see Cache.MaxFrameStep: for owners that call BeginFrame every frame
+        public double MaxFrameStep
+        {
+            get => mainCache.MaxFrameStep;
+            set => mainCache.MaxFrameStep = value;
+        }
+
         public void BeginFrame()
         {
             lock (requestSyncRoot)

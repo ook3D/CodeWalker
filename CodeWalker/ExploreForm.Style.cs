@@ -339,9 +339,10 @@ namespace CodeWalker
             {
                 return;
             }
-            using var brush = new SolidBrush(Theme.Get("Dark").TextBack); //only the dark renderer raises this
-            g.FillRectangle(brush, LocationBoxBounds());
-            g.FillRectangle(brush, SearchBoxBounds());
+            var back = Theme.Get("Dark").TextBack; //only the dark renderer raises this
+            var radius = LogicalToDeviceUnits(ThemeShapes.ControlRadius);
+            ThemeShapes.Fill(g, back, LocationBoxBounds(), radius);
+            ThemeShapes.Fill(g, back, SearchBoxBounds(), radius);
         }
         private void UnhookToolbarPainting()
         {

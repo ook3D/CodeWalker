@@ -323,6 +323,34 @@ namespace CodeWalker.WinForms.Themes
             Back(list, state, theme.Field);
             Fore(list, state, theme.Fore);
             ThemeNative.Apply(list, theme);
+            //drawn rows, for the selection; a checked list draws its own already, and so may code
+            if ((list is CheckedListBox) || ((list.DrawMode != DrawMode.Normal) && !state.Changes.ContainsKey("DrawMode"))) { return; }
+            if (list.DrawMode == DrawMode.Normal) { list.ItemHeight = RowHeight(list); }
+            Set(state, "DrawMode", () => list.DrawMode, v => SetDrawMode(list, v), DrawMode.OwnerDrawFixed);
+        }
+
+        //as high as the native rows: a line of the font
+        private static int RowHeight(ListBox list) => TextRenderer.MeasureText("Ag", list.Font, Size.Empty, TextFormatFlags.NoPadding).Height;
+
+        //this makes a new handle: the selection, the scroll position and the place among the siblings stay
+        private static void SetDrawMode(ListBox list, DrawMode mode)
+        {
+            if (!list.IsHandleCreated)
+            {
+                list.DrawMode = mode;
+                return;
+            }
+            var top = list.TopIndex;
+            var parent = list.Parent;
+            var index = parent?.Controls.GetChildIndex(list) ?? 0;
+            var selected = list.SelectedIndices.Cast<int>().ToArray();
+            list.DrawMode = mode;
+            foreach (var i in selected)
+            {
+                if (!list.GetSelected(i)) { list.SetSelected(i, true); }
+            }
+            list.TopIndex = top;
+            parent?.Controls.SetChildIndex(list, index);
         }
 
         //the property grid look, usable on its own

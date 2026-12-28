@@ -107,7 +107,24 @@ namespace CodeWalker.WinForms.Themes
             }
         }
 
-        //a flat 1 px border in place of the sunken one, accent when focused
+        //a rounded 1 px border in the outer ring of a box, everything inside that ring untouched.
+        //a sunken border leaves 2 px and a single one 1 px, so the radius is kept small enough to clear what is inside
+        private static void DrawBoxFrame(Graphics g, Control box, Theme theme, BorderStyle style)
+        {
+            var width = (style == BorderStyle.Fixed3D) ? 2 : 1;
+            var radius = (style == BorderStyle.Fixed3D) ? Math.Min(box.LogicalToDeviceUnits(ThemeShapes.ControlRadius), 5) : 2;
+            var r = new Rectangle(0, 0, box.Width, box.Height);
+            var inner = r;
+            inner.Inflate(-width, -width);
+            var saved = g.Save();
+            g.SetClip(r, CombineMode.Intersect);
+            g.ExcludeClip(inner);
+            Fill(g, Behind(box, theme), r);
+            ThemeShapes.Fill(g, box.BackColor, r, radius);
+            ThemeShapes.Stroke(g, box.ContainsFocus ? theme.Accent : theme.FieldBorder, r, radius);
+            g.Restore(saved);
+        }
+
         private class FrameHook : ControlHook
         {
             private readonly Func<BorderStyle> Border;
@@ -122,7 +139,9 @@ namespace CodeWalker.WinForms.Themes
             protected override void Process(ref Message m, Theme theme)
             {
                 Pass(ref m);
-                if ((m.Msg == WM_NCPAINT) || (m.Msg == WM_SETFOCUS))
+                //a single line border of an edit is no frame: the control paints it inside its client area
+                var inside = (m.Msg == WM_PAINT) && (Border() == BorderStyle.FixedSingle) && (Target.ClientSize == Target.Size);
+                if ((m.Msg == WM_NCPAINT) || (m.Msg == WM_SETFOCUS) || inside)
                 {
                     var hdc = GetWindowDC(Handle);
                     if (hdc != IntPtr.Zero)
@@ -142,23 +161,29 @@ namespace CodeWalker.WinForms.Themes
                 var style = Border();
                 if (style == BorderStyle.None) return;
                 using var g = Graphics.FromHdc(hdc);
-                var r = new Rectangle(0, 0, Target.Width, Target.Height);
-                Frame(g, Target.ContainsFocus ? theme.Accent : theme.FieldBorder, r);
-                if (style == BorderStyle.Fixed3D)
-                {
-                    r.Inflate(-1, -1);
-                    Frame(g, Target.BackColor, r);
-                }
+                DrawBoxFrame(g, Target, theme, style);
             }
         }
 
         private sealed class UpDownHook : ControlHook
         {
+            private int Hot = -1; //0 up, 1 down
+
             public UpDownHook(UpDownBase target) : base(target)
             {
                 target.Enter += (s, e) => Redraw();
                 target.Leave += (s, e) => Redraw();
-                target.Controls[0].Paint += Buttons_Paint; //the up and down buttons
+                var buttons = target.Controls[0]; //the up and down buttons
+                buttons.Paint += Buttons_Paint;
+                buttons.MouseMove += (s, e) => SetHot(buttons, (e.Y < buttons.Height / 2) ? 0 : 1);
+                buttons.MouseLeave += (s, e) => SetHot(buttons, -1);
+            }
+
+            private void SetHot(Control buttons, int half)
+            {
+                if (half == Hot) { return; }
+                Hot = half;
+                buttons.Invalidate();
             }
 
             protected override void Process(ref Message m, Theme theme)
@@ -178,11 +203,8 @@ namespace CodeWalker.WinForms.Themes
 
             private void DrawBorder(Graphics g, Theme theme)
             {
-                if (((UpDownBase)Target).BorderStyle == BorderStyle.None) return;
-                var r = new Rectangle(0, 0, Target.Width, Target.Height);
-                Frame(g, Target.ContainsFocus ? theme.Accent : theme.FieldBorder, r);
-                r.Inflate(-1, -1);
-                Frame(g, Target.BackColor, r);
+                var style = ((UpDownBase)Target).BorderStyle;
+                if (style != BorderStyle.None) { DrawBoxFrame(g, Target, theme, style); }
             }
 
             private void Buttons_Paint(object? sender, PaintEventArgs e)
@@ -191,13 +213,90 @@ namespace CodeWalker.WinForms.Themes
                 if (theme == null) return;
                 var buttons = (Control)sender!;
                 var g = e.Graphics;
-                g.Clear(theme.ButtonBack);
+                g.Clear(Target.BackColor);
                 var size = buttons.LogicalToDeviceUnits(8);
-                var color = Target.Enabled ? theme.Fore : theme.MenuTextDisabled;
                 var half = buttons.Height / 2;
                 var x = (buttons.Width - size) / 2;
-                g.DrawImage(FileGlyphs.Glyph(FileGlyphs.ChevronUp, size, color), x, (half - size) / 2, size, size);
-                g.DrawImage(FileGlyphs.Glyph(FileGlyphs.ChevronDown, size, color), x, half + (buttons.Height - half - size) / 2, size, size);
+                Color Chevron(int which) => !Target.Enabled ? theme.MenuTextDisabled : (Hot == which) ? theme.Fore : theme.TextDim;
+                g.DrawImage(FileGlyphs.Glyph(FileGlyphs.ChevronUp, size, Chevron(0)), x, (half - size) / 2, size, size);
+                g.DrawImage(FileGlyphs.Glyph(FileGlyphs.ChevronDown, size, Chevron(1)), x, half + (buttons.Height - half - size) / 2, size, size);
+                //the buttons lie over the corners of the box, so its border is theirs to draw there
+                g.TranslateTransform(-buttons.Left, -buttons.Top);
+                DrawBorder(g, theme);
+                g.ResetTransform();
+            }
+        }
+
+        //the background of a list row, the selected one as an inset rounded fill
+        private static void DrawRow(Graphics g, ListBox list, Rectangle r, bool selected, Theme theme)
+        {
+            Fill(g, list.BackColor, r);
+            if (!selected) { return; }
+            var row = Rectangle.Inflate(r, -list.LogicalToDeviceUnits(2), 0);
+            row.Height -= 1; //rows picked together stay apart
+            var color = (list.Focused && list.Enabled) ? theme.Selection : theme.SelectionIdle;
+            ThemeShapes.Fill(g, color, row, list.LogicalToDeviceUnits(ThemeShapes.ControlRadius));
+        }
+
+        //the rows of a plain list box, owner drawn while the theme is dark
+        private sealed class ListHook : FrameHook
+        {
+            private bool Stale = true; //the items have changed since they were measured
+
+            public ListHook(ListBox target) : base(target, () => target.BorderStyle)
+            {
+                target.DrawItem += Draw;
+                target.FontChanged += (s, e) => Resize();
+                target.HandleCreated += (s, e) => Resize();
+            }
+
+            private bool Ours => (DarkThemeOf(Target) != null) && States.TryGetValue(Target, out var state) && state.Changes.ContainsKey("DrawMode");
+
+            private void Resize()
+            {
+                Stale = true;
+                if (Ours) { ((ListBox)Target).ItemHeight = RowHeight((ListBox)Target); }
+            }
+
+            private void Draw(object? sender, DrawItemEventArgs e)
+            {
+                if (!Ours) { return; }
+                var list = (ListBox)Target;
+                var theme = DarkThemeOf(list)!;
+                DrawRow(e.Graphics, list, e.Bounds, (e.State & DrawItemState.Selected) != 0, theme);
+                if ((e.Index < 0) || (e.Index >= list.Items.Count)) { return; }
+                var pad = list.LogicalToDeviceUnits(4);
+                var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+                if (list.UseTabStops) { flags |= TextFormatFlags.ExpandTabs; }
+                var width = e.Bounds.Width - pad;
+                if (list.HorizontalScrollbar) { width = Math.Max(width, TextWidth(list, e.Index)); } //scrolled to, not cut short
+                else { flags |= TextFormatFlags.EndEllipsis; }
+                TextRenderer.DrawText(e.Graphics, list.GetItemText(list.Items[e.Index]), list.Font, new Rectangle(e.Bounds.X + pad, e.Bounds.Y, width, e.Bounds.Height),
+                    list.Enabled ? list.ForeColor : theme.MenuTextDisabled, flags);
+            }
+
+            private static int TextWidth(ListBox list, int index) =>
+                TextRenderer.MeasureText(list.GetItemText(list.Items[index]), list.Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.ExpandTabs).Width;
+
+            //a drawn list does not work out how far it scrolls sideways
+            private void Measure()
+            {
+                Stale = false;
+                var list = (ListBox)Target;
+                if (!list.HorizontalScrollbar || (list.HorizontalExtent != 0)) { return; }
+                var widest = 0;
+                for (var i = 0; i < list.Items.Count; i++)
+                {
+                    widest = Math.Max(widest, TextWidth(list, i));
+                }
+                ThemeNative.SendMessage(Handle, 0x194, (IntPtr)(widest + (list.LogicalToDeviceUnits(4) * 2)), IntPtr.Zero); //LB_SETHORIZONTALEXTENT
+            }
+
+            protected override void Process(ref Message m, Theme theme)
+            {
+                if ((m.Msg == WM_PAINT) && Stale && Ours) { Measure(); }
+                base.Process(ref m, theme);
+                if (m.Msg is 0x180 or 0x181 or 0x182 or 0x184) { Stale = true; } //LB_ADDSTRING, INSERTSTRING, DELETESTRING, RESETCONTENT
             }
         }
 
@@ -216,11 +315,11 @@ namespace CodeWalker.WinForms.Themes
                 var r = Rectangle.FromLTRB(item.left, item.top, item.right, item.bottom);
                 var selected = (item.itemState & 0x1) != 0; //ODS_SELECTED
                 using var g = Graphics.FromHdc(item.hDC);
-                Fill(g, selected ? (list.Focused ? theme.Selection : theme.SelectionIdle) : list.BackColor, r);
+                DrawRow(g, list, r, selected, theme);
                 var size = Math.Min(list.LogicalToDeviceUnits(13), r.Height - 1);
                 var check = list.GetItemCheckState(item.itemID);
-                DrawCheckBox(g, new Rectangle(r.X + 1, r.Y + (r.Height - size) / 2, size, size), (check == CheckState.Indeterminate) ? null : (check == CheckState.Checked), list.Enabled, false, theme);
-                var x = r.X + size + list.LogicalToDeviceUnits(5);
+                DrawCheckBox(g, new Rectangle(r.X + list.LogicalToDeviceUnits(4), r.Y + (r.Height - size) / 2, size, size), (check == CheckState.Indeterminate) ? null : (check == CheckState.Checked), list.Enabled, false, theme);
+                var x = r.X + size + list.LogicalToDeviceUnits(8);
                 TextRenderer.DrawText(g, list.GetItemText(list.Items[item.itemID]), list.Font, Rectangle.FromLTRB(x, r.Y, r.Right, r.Bottom),
                     list.Enabled ? list.ForeColor : theme.MenuTextDisabled, LineText | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
             }
@@ -431,7 +530,7 @@ namespace CodeWalker.WinForms.Themes
                 var tabs = (TabControl)Target;
                 var back = tabs.Parent?.BackColor ?? theme.RowBack;
                 g.Clear(back);
-                var line = tabs.LogicalToDeviceUnits(2);
+                var line = tabs.LogicalToDeviceUnits(3);
                 var bottom = tabs.Alignment == TabAlignment.Bottom;
                 if (tabs.TabCount > 0)
                 {
@@ -443,8 +542,13 @@ namespace CodeWalker.WinForms.Themes
                     var r = tabs.GetTabRect(i);
                     var active = i == tabs.SelectedIndex;
                     var page = tabs.TabPages[i];
-                    if ((i == Hot) && !active) Fill(g, theme.RowHover, r);
-                    if (active) Fill(g, theme.Accent, new Rectangle(r.X, bottom ? r.Y : r.Bottom - line, r.Width, line));
+                    var radius = tabs.LogicalToDeviceUnits(ThemeShapes.ControlRadius);
+                    if ((i == Hot) && !active) { ThemeShapes.Fill(g, theme.RowHover, Rectangle.Inflate(r, -tabs.LogicalToDeviceUnits(2), -tabs.LogicalToDeviceUnits(2)), radius); }
+                    if (active)
+                    {
+                        var side = Math.Min(tabs.LogicalToDeviceUnits(6), r.Width / 4);
+                        ThemeShapes.Fill(g, theme.Accent, new Rectangle(r.X + side, bottom ? r.Y : r.Bottom - line, r.Width - (side * 2), line), line / 2.0f);
+                    }
                     var text = r;
                     var image = (tabs.ImageList == null) ? null
                         : (page.ImageIndex >= 0) ? tabs.ImageList.Images[page.ImageIndex]
@@ -460,16 +564,46 @@ namespace CodeWalker.WinForms.Themes
                     {
                         var focus = r;
                         focus.Inflate(-tabs.LogicalToDeviceUnits(2), -tabs.LogicalToDeviceUnits(3));
-                        Frame(g, theme.ButtonBorder, focus);
+                        ThemeShapes.Stroke(g, theme.CheckBorder, focus, radius);
                     }
                 }
             }
         }
 
-        //flat channel and thumb, by custom draw
+        //a thin channel and a round thumb, without tick marks, by custom draw
         private sealed class TrackHook : ControlHook
         {
-            public TrackHook(TrackBar target) : base(target) { }
+            private Rectangle Channel;
+            private bool Hot;
+
+            public TrackHook(TrackBar target) : base(target)
+            {
+                //the thumb is wider than the part the control repaints when it moves
+                target.ValueChanged += (s, e) => target.Invalidate();
+                target.MouseMove += (s, e) => SetHot(Thumb().Contains(e.Location));
+                target.MouseLeave += (s, e) => SetHot(false);
+            }
+
+            private void SetHot(bool hot)
+            {
+                if (hot == Hot) { return; }
+                Hot = hot;
+                Target.Invalidate();
+            }
+
+            private Rectangle Thumb()
+            {
+                var rect = Marshal.AllocHGlobal(16);
+                try
+                {
+                    ThemeNative.SendMessage(Target.Handle, 0x419, IntPtr.Zero, rect); //TBM_GETTHUMBRECT
+                    return Rectangle.FromLTRB(Marshal.ReadInt32(rect), Marshal.ReadInt32(rect, 4), Marshal.ReadInt32(rect, 8), Marshal.ReadInt32(rect, 12));
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(rect);
+                }
+            }
 
             protected override void Process(ref Message m, Theme theme)
             {
@@ -480,31 +614,54 @@ namespace CodeWalker.WinForms.Themes
                     {
                         if (draw.dwDrawStage == 0x1)
                         {
-                            m.Result = (IntPtr)0x20; //notify items
+                            m.Result = (IntPtr)(0x20 | 0x10); //notify items and the end
                             return;
                         }
-                        var part = draw.dwItemSpec.ToInt64();
-                        if ((draw.dwDrawStage == 0x10001) && ((part == 2) || (part == 3))) //thumb, channel
+                        if (draw.dwDrawStage == 0x10001) //tick marks, thumb, channel: all drawn at the end
                         {
-                            var r = Rectangle.FromLTRB(draw.left, draw.top, draw.right, draw.bottom);
-                            using var g = Graphics.FromHdc(draw.hdc);
-                            if (part == 3)
-                            {
-                                Fill(g, theme.ButtonBorder, r);
-                            }
-                            else
-                            {
-                                g.SmoothingMode = SmoothingMode.AntiAlias;
-                                using var path = Round(r, Target.LogicalToDeviceUnits(3));
-                                using var brush = new SolidBrush(Target.Enabled ? theme.Accent : theme.MenuTextDisabled);
-                                g.FillPath(brush, path);
-                            }
+                            if (draw.dwItemSpec.ToInt64() == 3) { Channel = Rectangle.FromLTRB(draw.left, draw.top, draw.right, draw.bottom); }
                             m.Result = (IntPtr)0x4; //CDRF_SKIPDEFAULT
+                            return;
+                        }
+                        if (draw.dwDrawStage == 0x2)
+                        {
+                            using var g = Graphics.FromHdc(draw.hdc);
+                            Draw(g, theme);
+                            m.Result = IntPtr.Zero;
                             return;
                         }
                     }
                 }
                 Pass(ref m);
+            }
+
+            private void Draw(Graphics g, Theme theme)
+            {
+                var track = (TrackBar)Target;
+                var vertical = track.Orientation == Orientation.Vertical;
+                var thumb = Thumb();
+                var channel = Channel;
+                //a vertical channel may be reported lying down
+                if (vertical && (channel.Width > channel.Height)) { channel = new Rectangle(channel.Y, channel.X, channel.Height, channel.Width); }
+                var thickness = track.LogicalToDeviceUnits(4);
+                var x = thumb.X + (thumb.Width / 2);
+                var y = thumb.Y + (thumb.Height / 2);
+                var bar = vertical
+                    ? new Rectangle(x - (thickness / 2), channel.Y, thickness, channel.Height)
+                    : new Rectangle(channel.X, y - (thickness / 2), channel.Width, thickness);
+                //from the minimum to the thumb: left of it, or below it
+                var done = vertical ? Rectangle.FromLTRB(bar.X, y, bar.Right, bar.Bottom) : Rectangle.FromLTRB(bar.X, bar.Y, x, bar.Bottom);
+                var accent = !track.Enabled ? theme.CheckDisabled : Hot ? theme.AccentHover : theme.Accent;
+                ThemeShapes.Fill(g, track.Enabled ? theme.ButtonEdge : theme.FieldBorder, bar, thickness / 2.0f);
+                ThemeShapes.Fill(g, accent, done, thickness / 2.0f);
+
+                var size = track.LogicalToDeviceUnits(16);
+                var disc = new RectangleF(x - (size / 2.0f), y - (size / 2.0f), size, size);
+                ThemeShapes.Fill(g, theme.HeaderBack, disc, size / 2.0f);
+                ThemeShapes.Stroke(g, theme.FieldHoverBorder, disc, size / 2.0f);
+                var inset = track.LogicalToDeviceUnits(Hot ? 3 : 4);
+                disc.Inflate(-inset, -inset);
+                ThemeShapes.Fill(g, accent, disc, disc.Width / 2);
             }
         }
     }

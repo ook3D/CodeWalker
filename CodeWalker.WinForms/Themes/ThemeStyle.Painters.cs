@@ -45,7 +45,7 @@ namespace CodeWalker.WinForms.Themes
                     state.Hook = new CheckListHook(list);
                     break;
                 case ListBox list:
-                    state.Hook = new FrameHook(list, () => list.BorderStyle);
+                    state.Hook = new ListHook(list);
                     break;
                 case ThemeListView:
                 case ThemeTreeView:
@@ -77,25 +77,20 @@ namespace CodeWalker.WinForms.Themes
             g.FillRectangle(brush, r);
         }
 
-        private static void Frame(Graphics g, Color color, Rectangle r)
-        {
-            using var pen = new Pen(color);
-            g.DrawRectangle(pen, r.X, r.Y, r.Width - 1, r.Height - 1);
-        }
-
         private static bool IsHot(Control c) => c.Enabled && c.IsHandleCreated && c.ClientRectangle.Contains(c.PointToClient(Control.MousePosition));
 
-        private static GraphicsPath Round(Rectangle r, int radius)
+        //what shows around the rounded corners of a control
+        internal static Color Behind(Control c, Theme theme)
         {
-            var path = new GraphicsPath();
-            var d = Math.Max(radius * 2, 2);
-            path.AddArc(r.X, r.Y, d, d, 180, 90);
-            path.AddArc(r.Right - d - 1, r.Y, d, d, 270, 90);
-            path.AddArc(r.Right - d - 1, r.Bottom - d - 1, d, d, 0, 90);
-            path.AddArc(r.X, r.Bottom - d - 1, d, d, 90, 90);
-            path.CloseFigure();
-            return path;
+            for (var p = c.Parent; p != null; p = p.Parent)
+            {
+                if (p.BackColor.A == 255) { return p.BackColor; }
+            }
+            return theme.RowBack;
         }
+
+        //focus that came with keyboard cues (WM_QUERYUISTATE, UISF_HIDEFOCUS)
+        private static bool KeyboardFocus(Control c) => c.Focused && (((int)ThemeNative.SendMessage(c.Handle, 0x129, IntPtr.Zero, IntPtr.Zero) & 0x1) == 0);
 
         private static void Button_Paint(object? sender, PaintEventArgs e)
         {
@@ -108,23 +103,12 @@ namespace CodeWalker.WinForms.Themes
             var on = (b is CheckBox { Checked: true }) || (b is RadioButton { Checked: true });
             var hot = IsHot(b);
             var down = hot && b.Capture && ((Control.MouseButtons & MouseButtons.Left) != 0);
-            g.Clear(b.Parent?.BackColor ?? theme.RowBack);
-            var smoothing = g.SmoothingMode;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var path = Round(b.ClientRectangle, b.LogicalToDeviceUnits(3)))
-            {
-                var color = !b.Enabled ? theme.DisabledBack : down ? theme.ButtonBackPressed : on ? theme.Selection : hot ? theme.ButtonBackHovered : theme.ButtonBack;
-                using (var fill = new SolidBrush(color))
-                {
-                    g.FillPath(fill, path);
-                }
-                if (b.Focused || !b.Enabled)
-                {
-                    using var pen = new Pen(b.Enabled ? theme.Accent : theme.FieldBorder);
-                    g.DrawPath(pen, path);
-                }
-            }
-            g.SmoothingMode = smoothing;
+            g.Clear(Behind(b, theme));
+            var radius = b.LogicalToDeviceUnits(ThemeShapes.ControlRadius);
+            var color = !b.Enabled ? theme.DisabledBack : down ? theme.ButtonBackPressed : on ? theme.Selection : hot ? theme.ButtonBackHovered : theme.ButtonBack;
+            var edge = !b.Enabled ? theme.FieldBorder : b.Focused ? theme.Accent : on ? theme.PopupCheckHover : (hot && !down) ? theme.FieldHoverBorder : theme.ButtonEdge;
+            ThemeShapes.Fill(g, color, b.ClientRectangle, radius);
+            ThemeShapes.Stroke(g, edge, b.ClientRectangle, radius);
             var text = b.ClientRectangle;
             if (b.Image != null)
             {
@@ -138,24 +122,78 @@ namespace CodeWalker.WinForms.Themes
             TextRenderer.DrawText(g, b.Text, b.Font, text, b.Enabled ? b.ForeColor : theme.MenuTextDisabled, flags);
         }
 
-        //the box of a check box, also used by trees and checked lists. on: null for indeterminate
-        public static void DrawCheckBox(Graphics g, Rectangle r, bool? on, bool enabled, bool hot, Theme theme)
+        //the box of a check box, also used by trees, checked lists and menus. on: null for indeterminate.
+        //draws only the box: whatever shows around its corners is the caller's background
+        public static void DrawCheckBox(Graphics g, Rectangle r, bool? on, bool enabled, bool hot, Theme theme, bool focus = false)
         {
-            var fill = (on == true) && enabled;
-            Fill(g, fill ? theme.Accent : enabled ? theme.Field : theme.RowBack, r);
-            Frame(g, (hot && enabled) ? theme.Fore : fill ? theme.Accent : enabled ? theme.TextDim : theme.MenuTextDisabled, r);
-            if (on == true)
+            if ((r.Width <= 0) || (r.Height <= 0)) { return; }
+            hot &= enabled;
+            var box = (RectangleF)r;
+            var radius = r.Width * ThemeShapes.CheckRadius / 13.0f;
+            if (on == false)
             {
-                var smoothing = g.SmoothingMode;
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                using var pen = new Pen(enabled ? theme.AccentText : theme.TextDim, Math.Max(1.6f, r.Width / 8.0f));
-                g.DrawLines(pen, new[] { new PointF(r.X + (r.Width * 0.22f), r.Y + (r.Height * 0.5f)), new PointF(r.X + (r.Width * 0.42f), r.Y + (r.Height * 0.69f)), new PointF(r.X + (r.Width * 0.76f), r.Y + (r.Height * 0.29f)) });
-                g.SmoothingMode = smoothing;
+                if (enabled) { ThemeShapes.Fill(g, hot ? theme.FieldHover : theme.Field, box, radius); }
+                var edge = !enabled ? theme.HeaderLine : focus ? theme.Accent : hot ? theme.CheckBorderHover : theme.CheckBorder;
+                ThemeShapes.Stroke(g, edge, box, radius, (focus && enabled) ? 2 : 1);
+                return;
             }
-            else if (on == null)
+            if (focus && enabled)
             {
-                Fill(g, theme.TextDim, new Rectangle(r.X + (r.Width / 4), r.Y + (r.Height / 2) - 1, r.Width / 2, 2));
+                //a ring and a gap around a smaller fill
+                ThemeShapes.Stroke(g, theme.Accent, box, radius);
+                var inset = Math.Max(MathF.Round(r.Width / 8.0f), 2);
+                box.Inflate(-inset, -inset);
+                radius = Math.Max(radius - inset, 1);
             }
+            ThemeShapes.Fill(g, !enabled ? theme.CheckDisabled : hot ? theme.AccentHover : theme.Accent, box, radius);
+            var smoothing = g.SmoothingMode;
+            var offset = g.PixelOffsetMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.Half;
+            using (var pen = new Pen(enabled ? theme.AccentText : theme.TextDim, Math.Max(1.5f, r.Width / 9.0f)))
+            {
+                pen.StartCap = LineCap.Round;
+                pen.EndCap = LineCap.Round;
+                pen.LineJoin = LineJoin.Round;
+                PointF At(float x, float y) => new PointF(box.X + (box.Width * x), box.Y + (box.Height * y));
+                if (on == true)
+                {
+                    g.DrawLines(pen, new[] { At(0.24f, 0.51f), At(0.42f, 0.68f), At(0.76f, 0.33f) });
+                }
+                else
+                {
+                    g.DrawLine(pen, At(0.28f, 0.5f), At(0.72f, 0.5f));
+                }
+            }
+            g.SmoothingMode = smoothing;
+            g.PixelOffsetMode = offset;
+        }
+
+        private static void DrawRadio(Graphics g, Rectangle r, bool on, bool enabled, bool hot, Theme theme, bool focus)
+        {
+            if ((r.Width <= 0) || (r.Height <= 0)) { return; }
+            hot &= enabled;
+            focus &= enabled;
+            var box = (RectangleF)r;
+            var round = r.Width / 2.0f; //a radius of half the side makes the rounded square a circle
+            if (!on)
+            {
+                if (enabled) { ThemeShapes.Fill(g, hot ? theme.FieldHover : theme.Field, box, round); }
+                var edge = !enabled ? theme.HeaderLine : focus ? theme.Accent : hot ? theme.CheckBorderHover : theme.CheckBorder;
+                ThemeShapes.Stroke(g, edge, box, round, focus ? 2 : 1);
+                return;
+            }
+            if (focus)
+            {
+                ThemeShapes.Stroke(g, theme.Accent, box, round);
+                var gap = Math.Max(MathF.Round(r.Width / 8.0f), 2);
+                box.Inflate(-gap, -gap);
+            }
+            ThemeShapes.Fill(g, !enabled ? theme.CheckDisabled : hot ? theme.AccentHover : theme.Accent, box, box.Width / 2);
+            var dot = box;
+            var inset = box.Width * (hot ? 0.27f : 0.31f);
+            dot.Inflate(-inset, -inset);
+            ThemeShapes.Fill(g, enabled ? theme.AccentText : theme.TextDim, dot, dot.Width / 2);
         }
 
         private static void Check_Paint(object? sender, PaintEventArgs e)
@@ -171,31 +209,15 @@ namespace CodeWalker.WinForms.Themes
             var right = (align & (ContentAlignment.MiddleRight | ContentAlignment.TopRight | ContentAlignment.BottomRight)) != 0;
             var top = (align & (ContentAlignment.TopLeft | ContentAlignment.TopRight)) != 0;
             var box = new Rectangle(right ? c.Width - size.Width - c.Padding.Right : c.Padding.Left, top ? c.Padding.Top + 2 : (c.Height - size.Height) / 2, size.Width, size.Height);
-            Fill(g, c.BackColor, box);
-            var hot = c.Focused || IsHot(c);
+            Fill(g, (c.BackColor.A == 255) ? c.BackColor : Behind(c, theme), box);
+            var hot = IsHot(c);
             if (check != null)
             {
-                DrawCheckBox(g, box, (check.CheckState == CheckState.Indeterminate) ? null : check.Checked, c.Enabled, hot, theme);
+                DrawCheckBox(g, box, (check.CheckState == CheckState.Indeterminate) ? null : check.Checked, c.Enabled, hot, theme, KeyboardFocus(c));
             }
             else
             {
-                var on = radio!.Checked;
-                var smoothing = g.SmoothingMode;
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                var r = new Rectangle(box.X, box.Y, box.Width - 1, box.Height - 1);
-                using (var back = new SolidBrush(theme.Field))
-                using (var pen = new Pen(!c.Enabled ? theme.MenuTextDisabled : hot ? theme.Fore : on ? theme.Accent : theme.TextDim))
-                {
-                    g.FillEllipse(back, r);
-                    g.DrawEllipse(pen, r);
-                }
-                if (on)
-                {
-                    using var dot = new SolidBrush(c.Enabled ? theme.Accent : theme.TextDim);
-                    var inset = r.Width * 0.27f;
-                    g.FillEllipse(dot, r.X + inset, r.Y + inset, r.Width - (inset * 2), r.Height - (inset * 2));
-                }
-                g.SmoothingMode = smoothing;
+                DrawRadio(g, box, radio!.Checked, c.Enabled, hot, theme, KeyboardFocus(c));
             }
             if (!c.Enabled && !right && !string.IsNullOrEmpty(c.Text))
             {
@@ -216,7 +238,7 @@ namespace CodeWalker.WinForms.Themes
             var pad = c.LogicalToDeviceUnits(7);
             var textSize = TextRenderer.MeasureText(g, c.Text, c.Font);
             var middle = c.Font.Height / 2;
-            Frame(g, theme.ButtonBorder, Rectangle.FromLTRB(0, middle, c.Width, c.Height));
+            ThemeShapes.Stroke(g, theme.ButtonBorder, Rectangle.FromLTRB(0, middle, c.Width, c.Height), c.LogicalToDeviceUnits(ThemeShapes.ControlRadius));
             if (string.IsNullOrEmpty(c.Text)) return;
             Fill(g, c.BackColor, new Rectangle(pad, 0, textSize.Width, c.Font.Height));
             TextRenderer.DrawText(g, c.Text, c.Font, new Point(pad, 0), c.Enabled ? c.ForeColor : theme.MenuTextDisabled);

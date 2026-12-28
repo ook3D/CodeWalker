@@ -17,6 +17,9 @@ namespace CodeWalker.Rendering
 {
     public class RenderableCache
     {
+        //most that one frame counts for, so time without frames (minimised, paused) doesn't age anything
+        public const double MaxFrameStep = 0.25; //seconds
+
         public DateTime LastUpdate = DateTime.UtcNow;
         public DateTime LastUnload = DateTime.UtcNow;
         public double CacheTime = Settings.Default.GPUCacheTime;// 10.0; //seconds to keep something that's not used
@@ -303,7 +306,8 @@ namespace CodeWalker.Rendering
         public long CacheUse = 0;
         public double CacheTime;
         public int LoadedCount = 0;//temporary, per loop
-        private long LastFrameTime = 0;
+        private long LastFrameTime = 0; //frame clock in DateTime binary form, advanced by RenderThreadSync
+        private long lastSyncStamp = Stopwatch.GetTimestamp();
 
         public RenderableCacheLookup(long limit, double time)
         {
@@ -393,7 +397,7 @@ namespace CodeWalker.Rendering
             // Only the content thread owns loadeditems. Return cancelled evictions here.
             while (retainedItems.TryDequeue(out var retained)) loadeditems.AddLast(retained);
             //unload items that haven't been used in longer than the cache period.
-            var now = DateTime.UtcNow;
+            var now = DateTime.FromBinary(Interlocked.Read(ref LastFrameTime));
             var rnode = loadeditems.First;
             while (rnode != null)
             {
@@ -417,7 +421,11 @@ namespace CodeWalker.Rendering
 
         public void RenderThreadSync(Device device, int maxUnloads, long unloadDeadline = long.MaxValue)
         {
-            LastFrameTime = DateTime.UtcNow.ToBinary();
+            long stamp = Stopwatch.GetTimestamp();
+            double step = Math.Min(Stopwatch.GetElapsedTime(lastSyncStamp, stamp).TotalSeconds, RenderableCache.MaxFrameStep);
+            lastSyncStamp = stamp;
+            var frameTime = DateTime.FromBinary(Volatile.Read(ref LastFrameTime)).AddSeconds(step);
+            Interlocked.Exchange(ref LastFrameTime, frameTime.ToBinary());
             while (failedLoads.TryDequeue(out var failed))
             {
                 if (cacheitems.TryGetValue(failed.Key, out var cached) && ReferenceEquals(cached, failed))
@@ -447,7 +455,7 @@ namespace CodeWalker.Rendering
                 // Disposal is budgeted across frames. The camera may have returned since
                 // the content thread selected this item; keep its GPU resources in that case.
                 var lastUse = DateTime.FromBinary(Interlocked.Read(ref item.LastUseTime));
-                if ((DateTime.UtcNow - lastUse).TotalSeconds <= CacheTime)
+                if ((frameTime - lastUse).TotalSeconds <= CacheTime)
                 {
                     retainedItems.Enqueue(item);
                     unloaded++;
@@ -473,9 +481,10 @@ namespace CodeWalker.Rendering
             {
                 return Get(key);
             }
-            if (Volatile.Read(ref current.LastUseTime) != LastFrameTime)
+            long frameTime = Volatile.Read(ref LastFrameTime);
+            if (Volatile.Read(ref current.LastUseTime) != frameTime)
             {
-                Interlocked.Exchange(ref current.LastUseTime, LastFrameTime);
+                Interlocked.Exchange(ref current.LastUseTime, frameTime);
             }
             return current;
         }
@@ -491,7 +500,7 @@ namespace CodeWalker.Rendering
                 item.Init(key);
                 cacheitems.Add(key, item);
             }
-            Interlocked.Exchange(ref item.LastUseTime, LastFrameTime);
+            Interlocked.Exchange(ref item.LastUseTime, Volatile.Read(ref LastFrameTime));
             if ((!item.IsLoaded) && (!item.LoadQueued))// || 
             {
                 item.LoadQueued = true;

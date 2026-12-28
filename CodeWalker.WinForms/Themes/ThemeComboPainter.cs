@@ -21,6 +21,17 @@ namespace CodeWalker.WinForms.Themes
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string? title);
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct COMBOBOXINFO
+        {
+            public int cbSize;
+            public int itemLeft, itemTop, itemRight, itemBottom;
+            public int buttonLeft, buttonTop, buttonRight, buttonBottom;
+            public int stateButton;
+            public IntPtr hwndCombo, hwndItem, hwndList;
+        }
+        [DllImport("user32.dll")] private static extern bool GetComboBoxInfo(IntPtr combo, ref COMBOBOXINFO info);
+
         private static readonly ConditionalWeakTable<ComboBox, ThemeComboPainter> All = new ConditionalWeakTable<ComboBox, ThemeComboPainter>();
         private const TextFormatFlags RowText = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
         private readonly ComboBox Box;
@@ -45,6 +56,7 @@ namespace CodeWalker.WinForms.Themes
         private readonly int NativeHeight;
         private Color NativeBack;
         private Color NativeFore;
+        private int Current = -1; //the value when the list was opened
 
         private void SetTheme(Theme theme)
         {
@@ -88,6 +100,17 @@ namespace CodeWalker.WinForms.Themes
             box.GotFocus += (s, e) => box.Invalidate();
             box.LostFocus += (s, e) => box.Invalidate();
             box.DropDownClosed += (s, e) => box.Invalidate();
+            box.DropDown += (s, e) =>
+            {
+                Current = box.SelectedIndex;
+                if (Theme.FlatToolStrip)
+                {
+                    SetRowHeight(); //WinForms puts the rows back to the box's height at times
+                    StyleList(); //and theming the box resets its list
+                }
+            };
+            box.MouseEnter += (s, e) => box.Invalidate();
+            box.MouseLeave += (s, e) => box.Invalidate();
             box.DpiChangedAfterParent += (s, e) => { if (!keepHeight && box.IsHandleCreated) box.ItemHeight = box.LogicalToDeviceUnits(18); };
             if (box.IsHandleCreated) OnHandle();
         }
@@ -101,6 +124,26 @@ namespace CodeWalker.WinForms.Themes
             {
                 ThemeNative.SendMessage(edit, 0x00D3, (IntPtr)1, (IntPtr)Box.LogicalToDeviceUnits(7));
             }
+            if (!Theme.FlatToolStrip) { return; }
+            SetRowHeight();
+            StyleList();
+        }
+
+        //the open list: round corners, and the scroll bar of the other dark lists (the combo box theme has a white track)
+        private void StyleList()
+        {
+            var info = new COMBOBOXINFO { cbSize = Marshal.SizeOf<COMBOBOXINFO>() };
+            if (!GetComboBoxInfo(Box.Handle, ref info)) { return; }
+            ThemeNative.RoundPopup(info.hwndList, Theme.MenuBorder);
+            ThemeNative.SetWindowTheme(info.hwndList, "DarkMode_Explorer", null);
+        }
+
+        //the rows of the open list only, the closed box keeps its height (CB_SETITEMHEIGHT, index 0)
+        private void SetRowHeight()
+        {
+            ThemeNative.SendMessage(Box.Handle, 0x153, IntPtr.Zero, (IntPtr)Box.LogicalToDeviceUnits(24));
+            //the list shows at least CB_SETMINVISIBLE rows, 30 by default: fewer of the taller ones, for about the same height
+            if (Box.IntegralHeight) { ThemeNative.SendMessage(Box.Handle, 0x1701, (IntPtr)Math.Max(Box.MaxDropDownItems, 20), IntPtr.Zero); }
         }
 
         //the usual side padding, or less where the box is too narrow to hold its text with that
@@ -119,14 +162,23 @@ namespace CodeWalker.WinForms.Themes
                 return;
             }
             if (e.Index < 0) return;
+            var g = e.Graphics;
             var selected = (e.State & DrawItemState.Selected) != 0;
-            using (var b = new SolidBrush(selected ? Theme.Selection : Theme.Field))
+            using (var b = new SolidBrush(Theme.Field))
             {
-                e.Graphics.FillRectangle(b, e.Bounds);
+                g.FillRectangle(b, e.Bounds);
+            }
+            var row = Rectangle.Inflate(e.Bounds, -Box.LogicalToDeviceUnits(4), -Box.LogicalToDeviceUnits(1));
+            if (selected) { ThemeShapes.Fill(g, Theme.PopupHovered, row, Box.LogicalToDeviceUnits(ThemeShapes.ControlRadius)); }
+            if (e.Index == Current)
+            {
+                var width = Box.LogicalToDeviceUnits(3);
+                var height = row.Height / 2;
+                ThemeShapes.Fill(g, Theme.Accent, new Rectangle(row.X, row.Y + ((row.Height - height) / 2), width, height), width / 2.0f);
             }
             var text = Box.GetItemText(Box.Items[e.Index]);
-            var pad = Padding(e.Bounds.Width, text, 1);
-            TextRenderer.DrawText(e.Graphics, text, Box.Font, new Rectangle(e.Bounds.X + pad, e.Bounds.Y, e.Bounds.Width - pad, e.Bounds.Height), selected ? Theme.SelectionText : Theme.Fore, RowText);
+            var pad = Math.Max(Padding(row.Width, text, 1), Box.LogicalToDeviceUnits(6)); //clear of the bar
+            TextRenderer.DrawText(g, text, Box.Font, new Rectangle(row.X + pad, row.Y, row.Width - pad, row.Height), Theme.Fore, RowText);
         }
 
         protected override void WndProc(ref Message m)
@@ -161,11 +213,15 @@ namespace CodeWalker.WinForms.Themes
         private void Paint(Graphics g)
         {
             var hot = Box.Enabled && Box.ClientRectangle.Contains(Box.PointToClient(Control.MousePosition));
-            g.Clear(Box.Enabled ? Theme.Field : Theme.DisabledBack);
-            using (var p = new Pen((Box.ContainsFocus || Box.DroppedDown) ? Theme.Accent : hot ? Theme.TextDim : Theme.FieldBorder))
-            {
-                g.DrawRectangle(p, 0, 0, Box.Width - 1, Box.Height - 1);
-            }
+            var list = Box.DropDownStyle == ComboBoxStyle.DropDownList;
+            var r = Box.ClientRectangle;
+            var radius = Box.LogicalToDeviceUnits(ThemeShapes.ControlRadius);
+            //the edit of an editable box keeps the field colour, so only a list's fill follows the pointer
+            var back = !Box.Enabled ? Theme.DisabledBack : (hot && list) ? Theme.FieldHover : Theme.Field;
+            var edge = (Box.ContainsFocus || Box.DroppedDown) ? Theme.Accent : hot ? Theme.FieldHoverBorder : Theme.FieldBorder;
+            g.Clear(ThemeStyle.Behind(Box, Theme));
+            ThemeShapes.Fill(g, back, r, radius);
+            ThemeShapes.Stroke(g, edge, r, radius);
             var size = Box.LogicalToDeviceUnits(10);
             //left of the text, between it and the arrow, and right of the arrow
             var pad = (Box.DropDownStyle == ComboBoxStyle.DropDownList) ? Padding(Box.Width - size, Box.Text, 3) : Box.LogicalToDeviceUnits(10);

@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Reflection;
 using Xunit;
 
 namespace CodeWalker.Core.Tests;
@@ -42,6 +44,20 @@ public class CacheTests
         cache.Clear();
         Assert.Equal(0, cache.Count);
         Assert.Equal(0, cache.CurrentMemoryUsage);
+    }
+
+    [Theory]
+    [InlineData(double.PositiveInfinity, 0)]
+    [InlineData(1.0, 1)]
+    public void LongGapBetweenFramesEvictsOnlyWithoutFrameStepLimit(double maxFrameStep, int remaining)
+    {
+        var cache = new Cache<int, Item>(100, 10) { MaxFrameStep = maxFrameStep };
+        cache.CurrentTime = DateTime.Now.AddHours(-1);
+        Assert.True(cache.TryAdd(1, new Item { MemoryUsage = 10 }));
+        var stamp = typeof(Cache<int, Item>).GetField("lastFrameStamp", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        stamp.SetValue(cache, Stopwatch.GetTimestamp() - 3600 * Stopwatch.Frequency);
+        cache.BeginFrame();
+        Assert.Equal(remaining, cache.Count);
     }
 
     [Fact]

@@ -65,6 +65,13 @@ namespace CodeWalker.WinForms.Themes
         public Color FieldBorder;
         public Color Accent;
         public Color AccentText; //on an accent fill
+        public Color AccentHover; //an accent fill under the pointer
+        public Color CheckBorder; //unchecked check boxes and radio buttons
+        public Color CheckBorderHover;
+        public Color CheckDisabled; //the fill of a disabled check box that is on
+        public Color FieldHover;
+        public Color FieldHoverBorder;
+        public Color ButtonEdge; //the outline of a button
         public Color Edited;
         public Color Warn;
         public Color Good;
@@ -353,6 +360,13 @@ namespace CodeWalker.WinForms.Themes
             FieldBorder = Color.FromArgb(190, 190, 190);
             Accent = SystemColors.Highlight;
             AccentText = SystemColors.HighlightText;
+            AccentHover = SystemColors.HotTrack;
+            CheckBorder = SystemColors.ControlDark;
+            CheckBorderHover = SystemColors.ControlDarkDark;
+            CheckDisabled = SystemColors.Control;
+            FieldHover = SystemColors.Window;
+            FieldHoverBorder = SystemColors.ControlDark;
+            ButtonEdge = SystemColors.ControlDark;
             Edited = Color.FromArgb(176, 100, 0);
             Warn = Color.FromArgb(192, 48, 32);
             Good = Color.FromArgb(32, 128, 64);
@@ -437,6 +451,13 @@ namespace CodeWalker.WinForms.Themes
             FieldBorder = Color.FromArgb(58, 58, 58);
             Accent = Color.FromArgb(108, 159, 214);
             AccentText = Color.FromArgb(32, 32, 32);
+            AccentHover = Color.FromArgb(134, 179, 227);
+            CheckBorder = Color.FromArgb(112, 112, 112);
+            CheckBorderHover = Color.FromArgb(150, 150, 150);
+            CheckDisabled = Color.FromArgb(74, 74, 74);
+            FieldHover = Color.FromArgb(50, 50, 50);
+            FieldHoverBorder = Color.FromArgb(86, 86, 86);
+            ButtonEdge = Color.FromArgb(70, 70, 70);
             Edited = Color.FromArgb(255, 184, 64);
             Warn = Color.FromArgb(255, 143, 117);
             Good = Color.FromArgb(124, 196, 138);

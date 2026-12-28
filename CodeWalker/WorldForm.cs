@@ -2443,6 +2443,7 @@ namespace CodeWalker
             OptionsLightingTabPage.AutoScroll = true;
             OptionsLightingTabPage.Controls.Add(originalLighting);
 
+            gameFileCache.MaxFrameStep = 1.0; //time without frames (minimised) doesn't expire loaded files
             Renderer = new Renderer(this, gameFileCache);
             camera = Renderer.camera;
             timecycle = Renderer.timecycle;
