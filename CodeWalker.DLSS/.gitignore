@@ -1,2 +1,2 @@
-# The NVIDIA DLSS SDK. Its licence does not allow sharing it on its own, see README.md
-sdk/
+# The root .gitignore skips every bin folder; keep the NVIDIA DLSS SDK one
+!sdk/bin/
