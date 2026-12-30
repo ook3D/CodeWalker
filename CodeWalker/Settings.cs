@@ -337,11 +337,13 @@ public sealed partial class Settings
         set => SettingsManager.SetBool(nameof(AnisotropicFiltering), value);
     }
 
-    public string DLSS
+    public string Upscaling
     {
-        get => SettingsManager.GetString(nameof(DLSS), "Off");
-        set => SettingsManager.SetString(nameof(DLSS), value);
+        get => SettingsManager.GetString(nameof(Upscaling), OldUpscaling);
+        set => SettingsManager.SetString(nameof(Upscaling), value);
     }
+    //this was called DLSS, with only the quality in it, when there was nothing but DLSS
+    private static string OldUpscaling => SettingsManager.GetString("DLSS", "Off") is var quality and not "Off" ? "DLSS " + quality : "Off";
 
     public bool HDR
     {

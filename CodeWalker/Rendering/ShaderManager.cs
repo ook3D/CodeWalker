@@ -77,11 +77,12 @@ namespace CodeWalker.Rendering
         public bool deferred = Settings.Default.Deferred;
         public bool hdr = Settings.Default.HDR;
         public float hdrLumBlendSpeed = 2.0f;
-        private DlssUpscaler? upscaler;
+        private SceneUpscaler? upscaler;
         private readonly MipBiasSamplers mipBiasSamplers;
         private volatile bool upscalerReset;
-        public volatile DlssMode DlssMode; //takes effect from the next frame, as only the render thread may use the upscaler
-        public event Action? DlssFailed; //raised on the render thread if this system can't run it. The mode is Off again then
+        public volatile UpscaleMode UpscaleMode; //takes effect from the next frame, as only the render thread may use the upscaler
+        public event Action<UpscalerType, bool>? UpscalerFailed; //raised on the render thread, with whether it had been working. The mode is Off again then
+        public string UpscalerDescription => (Upscaling ? upscaler?.Description : null) ?? "Off";
         public bool Upscaling { get; private set; } //whether this frame's scene is being rendered for the upscaler
         // When set, overrides the HDR Primary clear colour (the scene backdrop). The particle preview uses a
         // near-black backdrop so the fire reads sharp/high-contrast under HDR instead of washing over a bright sky.
@@ -400,21 +401,25 @@ namespace CodeWalker.Rendering
             GlobalLights.InteriorAmbientDown = lights.InteriorAmbientDown;
         }
 
-        private void ApplyDlssMode()
+        private void ApplyUpscaleMode()
         {
-            var mode = DlssMode;
-            if (mode == DlssMode.Off)
+            var mode = UpscaleMode;
+            if ((upscaler != null) && (mode.GetUpscaler() != upscaler.Mode.GetUpscaler()))
             {
-                upscaler?.Dispose();
+                upscaler.Dispose();
                 upscaler = null;
             }
-            else if (upscaler == null)
+            if (mode == UpscaleMode.Off)
             {
-                upscaler = DlssUpscaler.Create(Device, mode);
+                return;
+            }
+            if (upscaler == null)
+            {
+                upscaler = SceneUpscaler.Create(Device, mode);
                 if (upscaler == null)
                 {
-                    DlssMode = DlssMode.Off;
-                    DlssFailed?.Invoke();
+                    UpscaleMode = UpscaleMode.Off;
+                    UpscalerFailed?.Invoke(mode.GetUpscaler(), false);
                 }
             }
             else if (mode != upscaler.Mode)
@@ -443,7 +448,7 @@ namespace CodeWalker.Rendering
         private void UpdateUpscaler(DeviceContext context)
         {
             Upscaling = false;
-            ApplyDlssMode();
+            ApplyUpscaleMode();
             if (deferred && hdr && (upscaler != null) && (DXMan.backbuffer != null)) //its input is the deferred HDR scene
             {
                 var size = DXMan.backbuffer.Description;
@@ -463,7 +468,11 @@ namespace CodeWalker.Rendering
             }
 
             context.Rasterizer.State = rsSolid;
-            upscaler.Upscale(context, DefScene.SceneColour, CurrentElapsedTime);
+            if (!upscaler.Upscale(context, DefScene.SceneColour, CurrentElapsedTime))
+            {
+                UpscaleMode = UpscaleMode.Off; //selecting it again starts it anew
+                UpscalerFailed?.Invoke(upscaler.Mode.GetUpscaler(), true);
+            }
 
             Camera = camera;
             RenderSceneOverlays(context);

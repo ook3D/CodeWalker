@@ -147,8 +147,8 @@ namespace CodeWalker
             this.TimedEntitiesCheckBox = new System.Windows.Forms.CheckBox();
             this.FieldOfViewTrackBar = new System.Windows.Forms.TrackBar();
             this.OptionsRenderTabPage = new System.Windows.Forms.TabPage();
-            this.DlssComboBox = new System.Windows.Forms.ComboBox();
-            this.DlssLabel = new System.Windows.Forms.Label();
+            this.UpscalingComboBox = new System.Windows.Forms.ComboBox();
+            this.UpscalingLabel = new System.Windows.Forms.Label();
             this.FarClipUpDown = new System.Windows.Forms.NumericUpDown();
             this.label32 = new System.Windows.Forms.Label();
             this.NearClipUpDown = new System.Windows.Forms.NumericUpDown();
@@ -1824,8 +1824,8 @@ namespace CodeWalker
             // 
             // OptionsRenderTabPage
             // 
-            this.OptionsRenderTabPage.Controls.Add(this.DlssComboBox);
-            this.OptionsRenderTabPage.Controls.Add(this.DlssLabel);
+            this.OptionsRenderTabPage.Controls.Add(this.UpscalingComboBox);
+            this.OptionsRenderTabPage.Controls.Add(this.UpscalingLabel);
             this.OptionsRenderTabPage.Controls.Add(this.FarClipUpDown);
             this.OptionsRenderTabPage.Controls.Add(this.label32);
             this.OptionsRenderTabPage.Controls.Add(this.NearClipUpDown);
@@ -1850,30 +1850,25 @@ namespace CodeWalker
             this.OptionsRenderTabPage.Text = "Render";
             this.OptionsRenderTabPage.UseVisualStyleBackColor = true;
             // 
-            // DlssComboBox
+            // UpscalingComboBox
             // 
-            this.DlssComboBox.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
-            this.DlssComboBox.FormattingEnabled = true;
-            this.DlssComboBox.Items.AddRange(new object[] {
-            "Off",
-            "Quality",
-            "Balanced",
-            "Performance"});
-            this.DlssComboBox.Location = new System.Drawing.Point(80, 372);
-            this.DlssComboBox.Name = "DlssComboBox";
-            this.DlssComboBox.Size = new System.Drawing.Size(114, 21);
-            this.DlssComboBox.TabIndex = 63;
-            this.DlssComboBox.SelectedIndexChanged += new System.EventHandler(this.DlssComboBox_SelectedIndexChanged);
-            this.DlssComboBox.KeyPress += new System.Windows.Forms.KeyPressEventHandler(this.DlssComboBox_KeyPress);
+            this.UpscalingComboBox.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+            this.UpscalingComboBox.FormattingEnabled = true;
+            this.UpscalingComboBox.Location = new System.Drawing.Point(80, 372);
+            this.UpscalingComboBox.Name = "UpscalingComboBox";
+            this.UpscalingComboBox.Size = new System.Drawing.Size(114, 21);
+            this.UpscalingComboBox.TabIndex = 63;
+            this.UpscalingComboBox.SelectedIndexChanged += new System.EventHandler(this.UpscalingComboBox_SelectedIndexChanged);
+            this.UpscalingComboBox.KeyPress += new System.Windows.Forms.KeyPressEventHandler(this.UpscalingComboBox_KeyPress);
             // 
-            // DlssLabel
+            // UpscalingLabel
             // 
-            this.DlssLabel.AutoSize = true;
-            this.DlssLabel.Location = new System.Drawing.Point(4, 375);
-            this.DlssLabel.Name = "DlssLabel";
-            this.DlssLabel.Size = new System.Drawing.Size(37, 13);
-            this.DlssLabel.TabIndex = 62;
-            this.DlssLabel.Text = "DLSS:";
+            this.UpscalingLabel.AutoSize = true;
+            this.UpscalingLabel.Location = new System.Drawing.Point(4, 375);
+            this.UpscalingLabel.Name = "UpscalingLabel";
+            this.UpscalingLabel.Size = new System.Drawing.Size(58, 13);
+            this.UpscalingLabel.TabIndex = 62;
+            this.UpscalingLabel.Text = "Upscaling:";
             // 
             // FarClipUpDown
             // 
@@ -4082,8 +4077,8 @@ namespace CodeWalker
         private System.Windows.Forms.CheckBox HDTexturesCheckBox;
         private System.Windows.Forms.CheckBox RenderParticlesCheckBox;
         private System.Windows.Forms.CheckBox RenderFogCheckBox;
-        private System.Windows.Forms.ComboBox DlssComboBox;
-        private System.Windows.Forms.Label DlssLabel;
+        private System.Windows.Forms.ComboBox UpscalingComboBox;
+        private System.Windows.Forms.Label UpscalingLabel;
         private System.Windows.Forms.NumericUpDown FarClipUpDown;
         private System.Windows.Forms.Label label32;
         private System.Windows.Forms.NumericUpDown NearClipUpDown;

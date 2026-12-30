@@ -3668,8 +3668,7 @@ namespace CodeWalker
             }
 
             Form form = new() {
-                Width = 450,
-                Height = 290,
+                ClientSize = new Size(430, 232),
                 FormBorderStyle = FormBorderStyle.FixedDialog,
                 Text = "Defragment RPF Archive - CodeWalker by dexyfex",
                 StartPosition = FormStartPosition.CenterParent,
@@ -3679,21 +3678,21 @@ namespace CodeWalker
             T addCtrl<T>(T c) where T : Control { form.Controls.Add(c); return c; }
             Control addLabel(int y, string t)
             {
-                return addCtrl(new Label() { Left = 30, Top = y, Width = 370, Height = 20, Text = t });
+                return addCtrl(new Label() { Left = 20, Top = y, Width = 390, Height = 20, Text = t, AutoEllipsis = true, UseMnemonic = false });
             }
             CheckBox addCheckbox(int y, string t, bool defaultVal)
             {
-                return addCtrl(new CheckBox() { Left = 33, Top = y, Width = 370, Height = 20, Text = t, Checked = defaultVal });
+                return addCtrl(new CheckBox() { Left = 23, Top = y, Width = 387, Height = 20, Text = t, Checked = defaultVal });
             }
-            var rpfNameLabel = addLabel(20, "Archive: " + rpf.Path);
-            var curSizeLabel = addLabel(40, string.Empty);
-            var newSizeLabel = addLabel(60, string.Empty);
-            var redSizeLabel = addLabel(80, string.Empty);
-            var statusLabel = addLabel(110, string.Empty);
-            var recursiveCheckbox = addCheckbox(130, "Recursive", true);
-            var progressBar = addCtrl(new ProgressBar() { Left = 30, Top = 180, Width = 370, Height = 20, Minimum = 0, Maximum = 1000, MarqueeAnimationSpeed = 50 });
-            var beginButton = addCtrl(new Button() { Text = "Begin Defragment", Left = 30, Top = 210, Width = 120 });
-            var closeButton = addCtrl(new Button() { Text = "Close", Left = 320, Top = 210, Width = 80 });
+            var rpfNameLabel = addLabel(16, "Archive: " + rpf.Path);
+            var curSizeLabel = addLabel(36, string.Empty);
+            var newSizeLabel = addLabel(56, string.Empty);
+            var redSizeLabel = addLabel(76, string.Empty);
+            var statusLabel = addLabel(106, string.Empty);
+            var recursiveCheckbox = addCheckbox(128, "Recursive", true);
+            var progressBar = addCtrl(new ProgressBar() { Left = 20, Top = 164, Width = 390, Height = 12, Minimum = 0, Maximum = 1000, MarqueeAnimationSpeed = 50 });
+            var beginButton = addCtrl(new Button() { Text = "Begin Defragment", Left = 20, Top = 190, Width = 130, Height = 26 });
+            var closeButton = addCtrl(new Button() { Text = "Close", Left = 330, Top = 190, Width = 80, Height = 26 });
             var inProgress = false;
             void updateProgress(string s, float p)
             {
@@ -3749,6 +3748,7 @@ namespace CodeWalker
             recursiveCheckbox.Click += (sender, e) => { updateSizeLabels(false); };
             form.FormClosing += (s, e) => { e.Cancel = inProgress; };
             form.ScaleFromLogicalUnits();
+            AppTheme.Apply(form);
             form.ShowDialog(this);
             RefreshMainListView();
         }

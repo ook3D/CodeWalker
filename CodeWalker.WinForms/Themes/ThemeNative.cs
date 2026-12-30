@@ -16,6 +16,26 @@ namespace CodeWalker.WinForms.Themes
         public static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, IntPtr lparam);
         [DllImport("gdi32.dll")]
         public static extern int SetTextColor(IntPtr hdc, int color);
+        [DllImport("user32.dll")]
+        private static extern int GetWindowLong(IntPtr hwnd, int index);
+        [DllImport("user32.dll")]
+        private static extern int SetWindowLong(IntPtr hwnd, int index, int value);
+        [DllImport("user32.dll")]
+        private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
+
+        //the sunken line that progress bars are created with, returns whether it was there
+        public static bool SetStaticEdge(IntPtr hwnd, bool on)
+        {
+            const int exStyle = -20, staticEdge = 0x20000;
+            var style = GetWindowLong(hwnd, exStyle);
+            var had = (style & staticEdge) != 0;
+            if (had != on)
+            {
+                SetWindowLong(hwnd, exStyle, on ? (style | staticEdge) : (style & ~staticEdge));
+                SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, 0x37); //no size, move, z-order or activation; frame changed
+            }
+            return had;
+        }
 
         //Windows 11: small round corners and a border of this colour on a popup window, or the defaults back for null.
         //false where DWM does not know the attributes (Windows 10), the popup then stays square

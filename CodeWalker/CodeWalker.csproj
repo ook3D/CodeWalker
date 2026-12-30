@@ -71,10 +71,12 @@
       <BuildOutputFiles Include="$(OutDir)**\*.*" Exclude="$(OutDir)Settings.xml" />
       <NvttFiles Include="$(ProjectDir)..\CodeWalker.NVTT\bin\Release\*.dll" />
       <DlssFiles Include="$(ProjectDir)..\CodeWalker.DLSS\bin\Release\*.dll;$(ProjectDir)..\CodeWalker.DLSS\bin\Release\*.txt" />
+      <FsrFiles Include="$(ProjectDir)..\CodeWalker.FSR\bin\Release\*.dll;$(ProjectDir)..\CodeWalker.FSR\bin\Release\*.txt" />
     </ItemGroup>
     <Copy SourceFiles="@(BuildOutputFiles)" DestinationFolder="$(ProjectDir)..\x64\$(Configuration)\%(RecursiveDir)" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(NvttFiles)" DestinationFolder="$(ProjectDir)..\x64\$(Configuration)\" SkipUnchangedFiles="true" Condition="Exists('$(ProjectDir)..\CodeWalker.NVTT\bin\Release\CodeWalker.NVTT.dll')" />
     <Copy SourceFiles="@(DlssFiles)" DestinationFolder="$(ProjectDir)..\x64\$(Configuration)\" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(FsrFiles)" DestinationFolder="$(ProjectDir)..\x64\$(Configuration)\" SkipUnchangedFiles="true" />
     <Message Text="Copied build output to x64\$(Configuration)" Importance="high" />
   </Target>
 

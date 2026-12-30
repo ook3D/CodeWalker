@@ -8154,10 +8154,9 @@ namespace CodeWalker
             LocatorStyleComboBox.SelectedIndex = Math.Max(LocatorStyleComboBox.FindString(s.LocatorStyle), 0);
             MarkerDepthClipCheckBox.Checked = s.MarkerDepthClip;
             AnisotropicFilteringCheckBox.Checked = s.AnisotropicFiltering;
-            Renderer.shaders.DlssFailed -= Shaders_DlssFailed; //the settings can be loaded again
-            Renderer.shaders.DlssFailed += Shaders_DlssFailed;
-            DlssComboBox.Enabled = DlssUpscaler.IsSupported(Renderer.DXMan.device);
-            DlssComboBox.SelectedIndex = DlssComboBox.Enabled ? Math.Max(DlssComboBox.FindString(s.DLSS), 0) : 0;
+            Renderer.shaders.UpscalerFailed -= Shaders_UpscalerFailed; //the settings can be loaded again
+            Renderer.shaders.UpscalerFailed += Shaders_UpscalerFailed;
+            OfferUpscaleModes(UpscaleModes.GetAvailable(type => SceneUpscaler.IsSupported(type, Renderer.DXMan.device)), UpscaleModes.Parse(s.Upscaling));
             BoundsStyleComboBox.SelectedIndex = Math.Max(BoundsStyleComboBox.FindString(s.BoundsStyle), 0);
             BoundsDepthClipCheckBox.Checked = s.BoundsDepthClip;
             BoundsRangeTrackBar.Value = s.BoundsRange;
@@ -8214,10 +8213,7 @@ namespace CodeWalker
             s.LocatorStyle = LocatorStyleComboBox.Text;
             s.MarkerDepthClip = MarkerDepthClipCheckBox.Checked;
             s.AnisotropicFiltering = AnisotropicFilteringCheckBox.Checked;
-            if (DlssComboBox.Enabled)
-            {
-                s.DLSS = DlssComboBox.Text;
-            }
+            s.Upscaling = UpscaleModes.GetModeToSave(Renderer.shaders.UpscaleMode, UpscaleModes.Parse(s.Upscaling), offeredUpscaleModes).GetName();
             s.BoundsStyle = BoundsStyleComboBox.Text;
             s.BoundsDepthClip = BoundsDepthClipCheckBox.Checked;
             s.BoundsRange = BoundsRangeTrackBar.Value;
@@ -10805,17 +10801,31 @@ namespace CodeWalker
             Renderer.shaders.AnisotropicFiltering = AnisotropicFilteringCheckBox.Checked;
         }
 
-        private void DlssComboBox_SelectedIndexChanged(object sender, EventArgs e)
+        private UpscaleMode[] offeredUpscaleModes = [];
+
+        private void OfferUpscaleModes(UpscaleMode[] modes, UpscaleMode selected)
         {
-            Renderer.shaders.DlssMode = (DlssMode)DlssComboBox.SelectedIndex;
+            offeredUpscaleModes = modes;
+            UpscalingComboBox.Items.Clear();
+            UpscalingComboBox.Items.AddRange(modes.Select(mode => mode.GetName()).ToArray());
+            UpscalingComboBox.Enabled = modes.Length > 1;
+            UpscalingComboBox.SelectedIndex = Math.Max(Array.IndexOf(modes, selected), 0);
         }
 
-        private void Shaders_DlssFailed()
+        private void UpscalingComboBox_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            Renderer.shaders.UpscaleMode = offeredUpscaleModes[UpscalingComboBox.SelectedIndex];
+        }
+
+        private void Shaders_UpscalerFailed(UpscalerType type, bool started)
         {
             BeginInvoke(() =>
             {
-                DlssComboBox.Enabled = false; //the GPU or driver turned out not to support it
-                DlssComboBox.SelectedIndex = 0;
+                var name = type.ToString().ToUpperInvariant();
+                LogError(started ? $"{name} upscaling stopped working and was turned off. Select it again to restart it."
+                    : $"{name} upscaling could not start, so it is not available. The GPU or its driver may not support it.");
+                var modes = started ? offeredUpscaleModes : offeredUpscaleModes.Where(mode => mode.GetUpscaler() != type).ToArray();
+                OfferUpscaleModes(modes, UpscaleMode.Off);
             });
         }
 
@@ -11527,7 +11537,7 @@ namespace CodeWalker
             e.Handled = true;
         }
 
-        private void DlssComboBox_KeyPress(object sender, KeyPressEventArgs e)
+        private void UpscalingComboBox_KeyPress(object sender, KeyPressEventArgs e)
         {
             e.Handled = true;
         }

@@ -315,7 +315,7 @@ namespace CodeWalker.Rendering
         public bool Multisampled;
         public bool UseDepth;
 
-        public void Init(Device device, int w, int h, Format f, int sc, int sq, bool depth, Format df, bool uav = false)
+        public void Init(Device device, int w, int h, Format f, int sc, int sq, bool depth, Format df, bool uav = false, bool shared = false)
         {
             VramUsage = 0;
             Multisampled = (sc > 1);
@@ -333,7 +333,7 @@ namespace CodeWalker.Rendering
             Format dtexf = GetDepthTexFormat(df);
             Format dsrvf = GetDepthSrvFormat(df);
 
-            Texture = DXUtility.CreateTexture2D(device, w, h, 1, 1, f, 1, 0, u, b, 0, 0);
+            Texture = DXUtility.CreateTexture2D(device, w, h, 1, 1, f, 1, 0, u, b, 0, shared ? (ResourceOptionFlags.Shared | ResourceOptionFlags.SharedNthandle) : ResourceOptionFlags.None);
             RTV = DXUtility.CreateRenderTargetView(device, Texture, f, rtvd, 0, 0, 0);
             SRV = DXUtility.CreateShaderResourceView(device, Texture, f, srvd, 1, 0, 0, 0);
             VramUsage += (wh * fs);
@@ -418,9 +418,9 @@ namespace CodeWalker.Rendering
                 Texture = null;
             }
         }
-        public GpuTexture(Device device, int w, int h, Format f, int sc, int sq, bool depth, Format df, bool uav = false)
+        public GpuTexture(Device device, int w, int h, Format f, int sc, int sq, bool depth, Format df, bool uav = false, bool shared = false)
         {
-            Init(device, w, h, f, sc, sq, depth, df, uav);
+            Init(device, w, h, f, sc, sq, depth, df, uav, shared);
         }
         public GpuTexture(Device device, int w, int h, Format f, int sc, int sq)
         {

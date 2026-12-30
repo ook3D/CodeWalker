@@ -250,6 +250,7 @@ namespace CodeWalker.WinForms.Themes
                     Back(bar, state, theme.Field);
                     Fore(bar, state, theme.Accent);
                     Set(state, "Classic", () => Classic.TryGetValue(bar, out var on) && on.Value, v => SetClassic(bar, v), true);
+                    if (bar.Style != ProgressBarStyle.Marquee) Set(state, "Style", () => bar.Style, v => bar.Style = v, ProgressBarStyle.Continuous); //no blocks
                     return;
                 case TrackBar track:
                     Back(track, state, theme.RowBack);
@@ -302,8 +303,10 @@ namespace CodeWalker.WinForms.Themes
 
         private static void ApplyClassic(ProgressBar bar)
         {
-            var name = (Classic.TryGetValue(bar, out var box) && box.Value) ? "" : null;
+            var classic = Classic.TryGetValue(bar, out var box) && box.Value;
+            var name = classic ? "" : null;
             ThemeNative.SetWindowTheme(bar.Handle, name, name);
+            ThemeNative.SetStaticEdge(bar.Handle, !classic);
         }
 
         private static void StyleButton(ButtonBase button, State state, Theme theme)

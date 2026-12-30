@@ -391,12 +391,12 @@ namespace CodeWalker.Rendering
                 RenderSkeletons();
             }
         }
-        /// <summary>For when the view changes to show something else, so DLSS does not blend it with what was there before.</summary>
+        /// <summary>For when the view changes to show something else, so the upscaler does not blend it with what was there before.</summary>
         public void ResetUpscaler()
         {
             shaderManager?.ResetUpscaler();
         }
-        /// <summary>Ends the part of the frame that DLSS upscales. Everything drawn after this is at the output resolution.</summary>
+        /// <summary>Ends the part of the frame that is upscaled. Everything drawn after this is at the output resolution.</summary>
         public void UpscaleScene()
         {
             if (shaders.Upscaling)

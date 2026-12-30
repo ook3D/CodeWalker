@@ -337,7 +337,7 @@ namespace CodeWalker.Rendering
             var buffer = renderer.DXMan.backbuffer!.Description;
             double allocated = (GC.GetTotalAllocatedBytes() - totalAllocStart) / 1024.0 / Math.Max(frames.Count, 1);
 
-            report.AppendLine(string.Create(ic, $"== {scene.Name} {buffer.Width}x{buffer.Height} hour={scene.Hour} weather={renderer.weathertype} frames={frames.Count} gpuframes={gpuFrames.Count} process alloc KB/frame={allocated:F1} GCs={GC.CollectionCount(0) - gcStart[0]}/{GC.CollectionCount(1) - gcStart[1]}/{GC.CollectionCount(2) - gcStart[2]}"));
+            report.AppendLine(string.Create(ic, $"== {scene.Name} {buffer.Width}x{buffer.Height} hour={scene.Hour} weather={renderer.weathertype} upscaling={renderer.shaders.UpscalerDescription} frames={frames.Count} gpuframes={gpuFrames.Count} process alloc KB/frame={allocated:F1} GCs={GC.CollectionCount(0) - gcStart[0]}/{GC.CollectionCount(1) - gcStart[1]}/{GC.CollectionCount(2) - gcStart[2]}"));
             void Row(string name, IEnumerable<double> values)
             {
                 var sorted = values.Order().ToArray();
