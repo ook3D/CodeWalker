@@ -1,0 +1,23 @@
+{
+  "window": [1920, 1080],
+  "settings": {
+    "RememberGTAFolder": "True", "JumpListInitialised": "True", "ShowStatusBar": "False", "FullScreen": "False",
+    "WindowMaximized": "False", "Wireframe": "False", "Deferred": "True", "HDR": "True", "Shadows": "True",
+    "Skydome": "True", "RenderParticles": "True", "AnisotropicFiltering": "True", "Weather": "EXTRASUNNY",
+    "Region": "Global", "TimeOfDay": "720", "Upscaling": "Off"
+  },
+  "scenes": [
+    { "name": "city", "kind": "world", "hour": 12, "position": [215, -1040, 75], "target": [-60, -780, 60] },
+    { "name": "night", "kind": "world", "hour": 23, "position": [215, -1040, 75], "target": [-60, -780, 60] },
+    { "name": "water", "kind": "world", "hour": 12, "position": [-1600, -1350, 45], "target": [-1850, -1230, 10] },
+    { "name": "vegetation", "kind": "world", "hour": 12, "position": [-700, 5450, 60], "target": [-560, 5520, 45] },
+    { "name": "interior", "kind": "world", "hour": 12, "position": [437.2, -981.4, 31.6], "target": [450, -981.0, 30.7] },
+    { "name": "overlays", "kind": "world", "hour": 12, "position": [215, -1040, 75], "target": [-60, -780, 60], "overlays": true, "select": [150, -950, 40] },
+    { "name": "city-dlss", "kind": "world", "hour": 12, "position": [215, -1040, 75], "target": [-60, -780, 60], "settings": { "Upscaling": "DLSS Quality" } },
+    { "name": "city-fsr", "kind": "world", "hour": 12, "position": [215, -1040, 75], "target": [-60, -780, 60], "settings": { "Upscaling": "FSR Quality" } },
+    { "name": "ped", "kind": "ped", "mode": "peds", "model": "a_f_y_beach_01", "yaw": 3.14159, "pitch": 0.2, "clipTime": 1.0 },
+    { "name": "vehicle", "kind": "vehicle", "mode": "vehicles", "model": "adder", "yaw": 3.9, "pitch": 0.25 },
+    { "name": "model", "kind": "model", "mode": "menu", "model": "prop_vend_soda_01", "yaw": 0.5, "pitch": 0.15, "distanceScale": 1.5 },
+    { "name": "particle", "kind": "particle", "mode": "menu", "model": "core", "effect": "ent_amb_beach_campfire", "particleTime": 3.0, "yaw": 3.14159, "pitch": 0.15, "distance": 2.5, "lookHeight": 0.6, "settings": { "Skydome": "False" } }
+  ]
+}

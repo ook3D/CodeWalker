@@ -33,7 +33,7 @@ struct VS_OUTPUT
     float4 Colour0 : COLOR0;
     float4 Colour1 : COLOR1;
     float4 Tint : COLOR2;
-    float4 Tangent : TANGENT;
+    float4 Tangent : TEXCOORD5;
 };
 
 struct PS_OUTPUT

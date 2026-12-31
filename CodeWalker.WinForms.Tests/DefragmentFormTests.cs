@@ -34,7 +34,7 @@ public class DefragmentFormTests
             using var timer = new System.Windows.Forms.Timer { Interval = 200 };
             timer.Tick += (s, e) =>
             {
-                var form = Application.OpenForms.Cast<Form>().FirstOrDefault(f => f.Text.StartsWith("Defragment RPF Archive"));
+                var form = explorer.OwnedForms.FirstOrDefault(); //not Application.OpenForms, which tests on other threads change
                 if (form == null) { return; }
                 timer.Stop();
                 try

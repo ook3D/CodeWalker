@@ -8,6 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="SharpDX.Direct3D11" Version="4.2.0" />
@@ -21,4 +22,16 @@
   <ItemGroup>
     <RuntimeHostConfigurationOption Include="System.Windows.Forms.AnchorLayoutV2" Value="true" Trim="false" />
   </ItemGroup>
+  <!-- The same scenes once more against the Direct3D 12 layer, see the top of ParityScenes.cs. -->
+  <Target Name="GenerateLayerScenes" BeforeTargets="CoreCompile" Inputs="Direct3D12/ParityScenes.cs;$(MSBuildProjectFile)" Outputs="$(IntermediateOutputPath)ParityScenes.Layer.cs">
+    <PropertyGroup>
+      <ParityScenesText>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/Direct3D12/ParityScenes.cs'))</ParityScenesText>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)ParityScenes.Layer.cs" Lines="$([MSBuild]::Escape('#define DIRECT3D12&#10;$(ParityScenesText)'))" Overwrite="true" />
+  </Target>
+  <Target Name="IncludeLayerScenes" BeforeTargets="CoreCompile" DependsOnTargets="GenerateLayerScenes">
+    <ItemGroup>
+      <Compile Include="$(IntermediateOutputPath)ParityScenes.Layer.cs" />
+    </ItemGroup>
+  </Target>
 </Project>
