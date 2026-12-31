@@ -247,7 +247,7 @@ namespace CodeWalker.Rendering
         internal Buffer? Commands => commands;
 
         public long MemoryUse => entities.MemoryUse + items.MemoryUse + meshes.MemoryUse + materials.MemoryUse + entityDraws.MemoryUse + constants.MemoryUse + bounds.MemoryUse
-            + (World?.MemoryUse ?? 0) + SizeOf(counts) + SizeOf(visible) + SizeOf(commands) + SizeOf(groupCounts) + SizeOf(drawCommands);
+            + (World?.MemoryUse ?? 0) + Culler.MemoryUse + SizeOf(counts) + SizeOf(visible) + SizeOf(commands) + SizeOf(groupCounts) + SizeOf(drawCommands);
 
         /// <param name="shaders">Have the settings of the view, and turn materials into constants.</param>
         /// <param name="capacity">Rows the tables start with. They grow when needed.</param>
@@ -268,6 +268,7 @@ namespace CodeWalker.Rendering
             constants = new SceneTable<MaterialConstants>(device, capacity, MaximumMeshes, meshes.Slots);
             bounds = new SceneTable<BoundsRow>(device, capacity, MaximumMeshes, meshes.Slots);
             nextItem = new int[items.Capacity];
+            Culler = new GpuCuller(device);
             results = new ReadbackRing(device, 2 * sizeof(uint));
         }
 
@@ -275,6 +276,9 @@ namespace CodeWalker.Rendering
         {
             return new IndirectShader(kind, PathUtil.ReadAllBytes("Shaders\\" + name + ".cso"));
         }
+
+        /// <summary>Leaves out grass and lights that cannot be seen.</summary>
+        public GpuCuller Culler { get; }
 
         public GpuWorld CreateWorld()
         {
@@ -304,7 +308,9 @@ namespace CodeWalker.Rendering
             if (World != null)
             {
                 World.IsPicking = false;
+                World.HasPyramid = false;
             }
+            Culler.Clear();
             frameModels.Clear();
             frameInstances.Clear();
             ForgetReplaced();
@@ -1292,6 +1298,18 @@ namespace CodeWalker.Rendering
             buffer = CreateTable(device, count, stride);
         }
 
+        /// <summary>Makes a table larger if it has too little room. It loses its contents then.</summary>
+        internal static void Grow(Device device, ref Buffer? buffer, int count, int stride)
+        {
+            if (buffer != null && buffer.Description.SizeInBytes >= (long)count * stride)
+            {
+                return;
+            }
+            buffer?.Dispose();
+            buffer = null;
+            buffer = CreateTable(device, (int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)Math.Max(count, 256)), stride);
+        }
+
         internal static Buffer CreateTable(Device device, int count, int stride)
         {
             return new Buffer(device, checked(count * stride), ResourceUsage.Default, BindFlags.UnorderedAccess | BindFlags.ShaderResource, CpuAccessFlags.None,
@@ -1306,6 +1324,7 @@ namespace CodeWalker.Rendering
             }
             disposed = true;
             World?.Dispose();
+            Culler.Dispose();
             foreach (var model in models)
             {
                 if (model.Renderable.GpuModel == model)

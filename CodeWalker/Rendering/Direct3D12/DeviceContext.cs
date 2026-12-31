@@ -307,6 +307,25 @@ namespace CodeWalker.Rendering.Direct3D12
             }
         }
 
+        /// <summary>An indexed draw with what is bound, whose counts a shader has written.</summary>
+        /// <param name="offset">In bytes, of the five numbers in the buffer.</param>
+        /// <returns>False if nothing could be drawn.</returns>
+        internal bool DrawIndexedIndirect(Buffer arguments, int offset)
+        {
+            if (offset < 0 || offset + IndirectCommands.PlainDrawStride > arguments.BufferCore.Size)
+            {
+                throw new ArgumentOutOfRangeException(nameof(offset));
+            }
+            if (!PrepareDraw(true))
+            {
+                return false;
+            }
+            RequireState(arguments, D12.ResourceStates.IndirectArgument);
+            States.Flush();
+            commands.ExecuteIndirect(Device.Indirect.PlainDraws, 1, arguments.BufferCore.Native!, (ulong)offset, null, 0);
+            return true;
+        }
+
         private bool PrepareDraw(bool indexed)
         {
             SubmitIfLarge();

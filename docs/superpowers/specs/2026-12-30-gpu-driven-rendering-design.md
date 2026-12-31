@@ -543,6 +543,108 @@ compared with one worked out on the CPU from the samples of the depth, and the p
 in the box that the test assumes. The older tests that compare whole worlds with the CPU path run with occlusion on, half of the
 random ones with it off, so that every single mesh is still compared.
 
+### Stage 6 plan
+
+Written 2026-12-31 from the code at cf60d88, before any product code.
+
+**1. Drawing.** The states, the pixel shaders for grass and LOD lights and the root signature of the old path stay. New is one command
+shape with nothing but the arguments of an indexed draw: no root arguments, one command per call, no count. So neither of the two
+known problems of the AMD driver applies.
+
+**2. Lists that keep the order.** A batch of grass or a buffer of lights is a *job*, cut into groups of 64. Four steps after the world
+was chosen (and before the shadows):
+
+1. *Mark*, a dispatch per job, which can all run at the same time: tests 64 instances and writes 64 bits and their number.
+2. *Sum* over the numbers of all groups, with the sums of stage 4.
+3. *Write*: the numbers of the visible grass instances, or copies of the visible lights, in the old order.
+4. *Arguments* of all draws, in one dispatch.
+
+There is room for 65,535 groups, about 4.2 million instances. What does not fit is drawn as today. The hiding depth of stage 5 is used
+if it was made in this frame; otherwise only the view counts. Nothing is culled in wireframe.
+
+**3. Grass.** Today's vertex shader neither culls nor fades by distance: `gLodFadeInstRange` is declared and never read, and the CPU
+tests the distance per batch. That stays, because fading would change the picture. Culled are instances outside of the view, or
+behind something. The bound is a sphere around the foot of the instance:
+
+| Part | Most it can add |
+|---|---|
+| Mesh | R, the greatest distance of a vertex from the origin, times the scale that the shader computes for the instance |
+| Tilt with the terrain | the shader keeps the untilted height and adds the tilt, so R times the length of the normal in x and y |
+| Wind | R times the wind strength, with the cosine at its maximum |
+| Camera pushing it aside | half a metre |
+| Rounding | 1 cm and 1/100,000 of the distance |
+
+The number of the instance selects its rotation, so a list of numbers is drawn and not a copy. That takes vertex shaders that look up the
+number first, the same source otherwise. They exist for the four vertex types that grass can sensibly have; others, and meshes with unknown
+bounds, go the old way. Grass is drawn after everything solid and is depth tested, so it may be tested against the hiding depth. It
+hides nothing itself and casts no shadow, today and later. GrassFur is not touched.
+
+**4. LOD lights.** Copies of the visible lights in the old order, drawn with the shaders of today, so sums cannot differ. Dropped are lights
+that are off at this hour, that lie outside of the view, or whose whole volume is behind the nearest surface: every pixel there is
+farther from the light than it reaches, and the shader returns zero. The volume is a sphere, the box around a cone, or the box around a
+capsule, a little enlarged. A cone of more than 90 degrees, or axes that are not at right angles, count as a sphere around
+everything. A light around the camera or across the near plane is tested against the sides of the view only. The same for all sample counts;
+the matrix is the moved one of DLSS and FSR, and orthographic and map view have the same planes.
+
+**5. HD and LOD lights change places.** The buffers hold all lights of a ymap. One that is off has no hours, which both the vertex
+shader of today and the test understand. A change writes 4 bytes per light, in the frame in which the CPU decided. *Which* lights are off is
+still decided by the code of today, with its rules for duplicate hashes, ymaps that come and go, and two windows. Edits, adding,
+deleting and undo rebuild the buffers as today. So does a change to a ymap whose lights are not loaded yet, or whose list was exchanged.
+
+**6. HD lights.** Their number is small and their places come from skeletons, so the CPU tests them against the view, with the padded
+volumes that `LightVS` draws. Neighbours of the same kind without a texture become one draw, whose shaders read the lights from
+a buffer. Lights with a projected texture stay single draws, because each binds its own. None has a shadow of its own, and time
+flags are checked per light as today. The order stays.
+
+**7. Distant lights stay.** One is a quad of a few pixels, and the test would cost what its four vertices do. Off screen or behind a
+wall it costs no pixels today.
+
+**8. The rest.** Grass and lights are in none of the counts of the status text, and picking works on data of the CPU. The arrays
+that CPU tools read do not change. Buffers belong to the lists of the window or to the cached item, and are released through the
+fence as all others. If something fails, grass and lights are drawn as today in the same frame.
+
+*Cost:* per job a dispatch of a few groups, and about eight more. It saves the vertices of what cannot be seen: LOD lights are drawn
+today for all loaded ymaps in all directions, and of a batch of grass a corner in view is enough. Not measured.
+
+### Stage 6 as built
+
+Follows the plan above, except for point 6. What is worth knowing:
+
+- **Files.** `GpuCuller.cs` and `ViewPlanes.cs`; the shaders `GpuCullGrassCS`, `GpuCullLightsCS`, `GpuCullListCS`, `GpuCullCopyCS`,
+  `GpuCullDrawsCS` and four vertex shaders `GrassVS_*`, which are the old source with a list in front. The pyramid test of stage 5 moved to
+  `GpuPyramid.hlsli`, for both. No compiled shader that existed before has changed. `ShaderSourceTests` compiles all sources and compares them with
+  the files in `Shaders`, because a source had changed once after it was compiled, and nobody noticed. The compilers of three Windows SDKs and that of
+  Windows give the same bytes. `OutlineBlur*`, `OutlineMask*` and `TreeVS_*` are not in the shader project, and have to be compiled by hand (5_0).
+- **Culled:** grass per instance and LOD lights per light, by the view and by what is in front; LOD lights also by the hour and the swap;
+  lights of models by the view, on the CPU.
+- **Not culled one by one:** distant lights (coronas), GrassFur, grass with other vertices or with positions that are not numbers, and what
+  is beyond 4.2 million instances. Nothing is culled in wireframe. Nothing is tested against what is in front if the CPU picks the
+  world in that frame (some displays need that).
+- **Lights of models are still one draw each.** Drawing neighbours together was built and taken out again: the shader that reads them from a
+  buffer gave the same bits on the RTX 5080, but on the AMD GPU without multisampling a few percent of
+  the lit pixels were different by up to 0.024 % of their brightness. A tolerance would only have saved draws that the view test mostly removes anyway.
+- **What a light reaches** is what the pixel shader can light at all, not the volume that is drawn, which is up to 6 % larger. For a
+  capsule it is a box along the axes of the world, which is larger than needed if the capsule lies across them.
+- **Distance.** Grass does not fade or end per instance, as before; the shader has the values for it but does not read them.
+- **HD and LOD swap.** `RenderableLODLights` keeps its buffers and writes the 4 bytes with the hours of a light. More than 64 changes in one
+  buffer are written as one range. It is built again if a light was edited, added or deleted, as before. The writes go into the list of uploads,
+  which runs ahead of the frame and after the one before (`Device.QueueUpdate`). So they have to come before the lights are drawn in a frame, as they do.
+- **Counts.** Neither grass nor lights are in the status text, so nothing there has changed. Nothing comes a frame late.
+- **Memory.** The lights are in the blocks of 16 MB that all small buffers share, and take the 80 bytes each that the cache counts. A buffer that
+  shaders write would have been at least 64 KB, for a few lights as well. The lights that are drawn are copied to one buffer for all maps, with
+  room for the lights of all maps in view (80 bytes each, up to 63 more per type and map, and then the next power of two). 4 bytes per
+  instance of the grass in view, and 16 per 64 instances or lights. These tables are in the figure for the graphics memory, but not in that of the cache.
+- **What is not a number** counts as in the view, for the CPU and for the shader.
+- **Known, and older than this stage:** (1) If the map with LOD lights goes away while the light of the model is on, nobody finds the
+  LOD light when that goes off. If the map was kept in memory, it stays dark when it is back, until the lamp was near and gone once more. (2) The project window
+  does not update the picture after the last LOD light of a map was deleted.
+
+*Tests* (`GpuCullTests.cs`, `LightSwapTests.cs`): pictures, G-buffers and depth against the old path and against the new one with
+everything drawn, to the last bit on both GPUs, at the origin and at 3000 to 8000 units from it; the lists against the CPU, in their
+order; grass stays in its sphere and light in its volume, from the depth of the picture; swaps frame by frame against buffers that are
+built again each time, with edits and maps that come and go; 200 maps with a few lights each, and what they take.
+To save time, the rig keeps the driver's files loaded between test devices, and a world keeps its reading shaders.
+
 ## Checking without captures or speed runs
 
 The existing CPU code is the reference. Tests in `CodeWalker.WinForms.Tests/Direct3D12/` run on the RTX 5080 and the integrated AMD GPU

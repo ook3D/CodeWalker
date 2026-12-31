@@ -21,14 +21,6 @@ struct MeshBounds
 #define BOUNDS_OCCLUDER 2 // fills all that it covers, so that nothing shines through
 #define BOUNDS_TERRAIN 4
 
-struct DepthLevel
-{
-    uint First;
-    uint Width;
-    uint Height;
-    uint Pad;
-};
-
 cbuffer OcclusionFrame : register(b1)
 {
     float4x4 ViewProj;
@@ -49,13 +41,7 @@ cbuffer OcclusionFrame : register(b1)
     uint3 OcclusionPad;
 };
 
-struct ScreenBox
-{
-    bool Known;   // false if it reaches the plane of the camera, and may be anywhere
-    float2 Low;   // in pixels, with some to spare
-    float2 High;
-    float Nearest; // the greatest depth
-};
+#include "GpuPyramid.hlsli"
 
 // How far the wind moves a vertex at most, along the axes of the world: GeomWindMotion in Common.hlsli and
 // TreeModelTransform in TreeVS.hlsli.
@@ -93,11 +79,7 @@ ScreenBox GetScreenBox(Entity entity, Mesh mesh, MeshBounds bounds)
     float3 reach = GetReach(bounds, entity.Orientation);
     bool moves = any(reach > 0);
 
-    ScreenBox box;
-    box.Known = true;
-    box.Low = 1e30;
-    box.High = -1e30;
-    box.Nearest = -1e30;
+    ScreenBox box = BeginBox();
     [unroll]
     for (i = 0; i < 8; i++)
     {
@@ -106,20 +88,9 @@ ScreenBox GetScreenBox(Entity entity, Mesh mesh, MeshBounds bounds)
         {
             position = float3((i & 1) ? (high.x + reach.x) : (low.x - reach.x), (i & 2) ? (high.y + reach.y) : (low.y - reach.y), (i & 4) ? (high.z + reach.z) : (low.z - reach.z));
         }
-        float4 projected = mul(float4(position, 1), ViewProj);
-        if (!((projected.w > 0) && (projected.z <= projected.w))) // so that what is not a number counts as well
-        {
-            box.Known = false;
-        }
-        float3 place = projected.xyz / projected.w;
-        float2 pixel = float2((place.x * 0.5) + 0.5, 0.5 - (place.y * 0.5)) * ViewSize;
-        box.Low = min(box.Low, pixel);
-        box.High = max(box.High, pixel);
-        box.Nearest = max(box.Nearest, place.z);
+        AddCorner(box, position);
     }
-    box.Low -= 1;
-    box.High += 1;
-    box.Nearest += (abs(box.Nearest) * 1e-5) + DepthMargin;
+    EndBox(box);
     return box;
 }
 

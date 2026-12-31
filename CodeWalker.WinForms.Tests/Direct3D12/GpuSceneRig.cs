@@ -53,6 +53,7 @@ public sealed class AdapterDataAttribute : DataAttribute
 /// <summary>A device with the debug layer. Complains when it goes if the layer had anything to say.</summary>
 internal sealed class TestDevice : IDisposable
 {
+    private static readonly HashSet<TestAdapter> loaded = [];
     private readonly List<string> diagnostics = [];
 
     public readonly TestAdapter Adapter;
@@ -71,6 +72,27 @@ internal sealed class TestDevice : IDisposable
         Device = new Device(adapter == TestAdapter.Warp ? DriverType.Warp : DriverType.Hardware, DeviceCreationFlags.Debug, descriptors, DescriptorRing.MaximumSize,
             found => adapter == TestAdapter.Warp || found.VendorId == (uint)adapter);
         Device.TakeDebugMessages();
+        KeepDriver(adapter);
+    }
+
+    /// <summary>Windows drops the files of a driver with its last device, and reading them again took up to half of the time that a new one needs.</summary>
+    private static void KeepDriver(TestAdapter adapter)
+    {
+        lock (loaded)
+        {
+            if (adapter == TestAdapter.Warp || !loaded.Add(adapter))
+            {
+                return;
+            }
+        }
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        foreach (System.Diagnostics.ProcessModule module in process.Modules)
+        {
+            if (module.FileName.Contains(@"\DriverStore\", StringComparison.OrdinalIgnoreCase))
+            {
+                NativeLibrary.TryLoad(module.FileName, out _);
+            }
+        }
     }
 
     private void Diagnose(string message)
@@ -108,7 +130,14 @@ internal sealed class TestDevice : IDisposable
     public unsafe byte[] Read(Buffer buffer, int size)
     {
         using var staging = new Buffer(Device, size, ResourceUsage.Staging, BindFlags.None, CpuAccessFlags.Read, ResourceOptionFlags.None, 0);
-        Context.CopyRange(buffer, 0, staging, size);
+        if (buffer.BufferCore.Kind == BufferKind.Static)
+        {
+            Context.CopyResource(buffer, staging); // only all of it
+        }
+        else
+        {
+            Context.CopyRange(buffer, 0, staging, size);
+        }
         var box = Context.MapSubresource(staging, 0, MapMode.Read, MapFlags.None);
         var result = new ReadOnlySpan<byte>((void*)box.DataPointer, size).ToArray();
         Context.UnmapSubresource(staging, 0);

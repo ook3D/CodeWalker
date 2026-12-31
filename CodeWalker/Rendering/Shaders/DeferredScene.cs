@@ -430,7 +430,15 @@ namespace CodeWalker.Rendering
             context.PixelShader.SetSamplers(0, null, null);
         }
 
-        public void RenderLights(DeviceContext context, Camera camera, List<RenderableLODLights> lodlights, float timeOfDay)
+        /// <summary>How many indices the volume of a light has.</summary>
+        internal int GetIndexCount(LightType type)
+        {
+            return type switch { LightType.Point => LightSphere.IndexCount, LightType.Spot => LightCone.IndexCount, _ => LightCapsule.IndexCount };
+        }
+
+        /// <param name="culler">Has found out which of the lights can be seen, or is null if nobody has.</param>
+        /// <param name="failed">Called if it does not work after all. Everything is drawn in any case.</param>
+        internal void RenderLights(DeviceContext context, Camera camera, List<RenderableLODLights> lodlights, float timeOfDay, GpuCuller? culler = null, Action<Exception>? failed = null)
         {
             if (GBuffers == null) return;
             
@@ -466,41 +474,55 @@ namespace CodeWalker.Rendering
 
             foreach (var rll in lodlights)
             {
-                if (rll.PointsBuffer != null)
+                foreach (var group in rll.Groups)
                 {
-                    context.VertexShader.SetShaderResources(0, rll.PointsBuffer.SRV);
-                    context.PixelShader.SetShaderResources(6, rll.PointsBuffer.SRV);
-                    LightVSVars.Vars.LightType = 1;
+                    if (group.Buffer == null)
+                    {
+                        continue;
+                    }
+
+                    LightVSVars.Vars.LightType = (uint)group.Type;
                     LightVSVars.Update(context);
                     LightVSVars.SetVSCBuffer(context, 0);
-                    LightPSVars.Vars.LightType = 1;
+                    LightPSVars.Vars.LightType = (uint)group.Type;
                     LightPSVars.Update(context);
                     LightPSVars.SetPSCBuffer(context, 0);
-                    LightSphere.DrawInstanced(context, rll.PointsBuffer.StructCount);
-                }
-                if (rll.SpotsBuffer != null)
-                {
-                    context.VertexShader.SetShaderResources(0, rll.SpotsBuffer.SRV);
-                    context.PixelShader.SetShaderResources(6, rll.SpotsBuffer.SRV);
-                    LightVSVars.Vars.LightType = 2;
-                    LightVSVars.Update(context);
-                    LightVSVars.SetVSCBuffer(context, 0);
-                    LightPSVars.Vars.LightType = 2;
-                    LightPSVars.Update(context);
-                    LightPSVars.SetPSCBuffer(context, 0);
-                    LightCone.DrawInstanced(context, rll.SpotsBuffer.StructCount);
-                }
-                if (rll.CapsBuffer != null)
-                {
-                    context.VertexShader.SetShaderResources(0, rll.CapsBuffer.SRV);
-                    context.PixelShader.SetShaderResources(6, rll.CapsBuffer.SRV);
-                    LightVSVars.Vars.LightType = 4;
-                    LightVSVars.Update(context);
-                    LightVSVars.SetVSCBuffer(context, 0);
-                    LightPSVars.Vars.LightType = 4;
-                    LightPSVars.Update(context);
-                    LightPSVars.SetPSCBuffer(context, 0);
-                    LightCapsule.DrawInstanced(context, rll.CapsBuffer.StructCount);
+
+                    var draw = culler?.GetLightDraw(group) ?? -1;
+                    if (draw >= 0)
+                    {
+                        try
+                        {
+                            culler!.AtStep?.Invoke(CullStep.LodLights);
+                            var seen = culler.GetLightView(draw);
+                            context.VertexShader.SetShaderResources(0, seen);
+                            context.PixelShader.SetShaderResources(6, seen);
+                            var drawn = group.Type switch
+                            {
+                                LightType.Point => LightSphere.DrawIndirect(context, culler.Arguments!, draw * IndirectCommands.PlainDrawStride),
+                                LightType.Spot => LightCone.DrawIndirect(context, culler.Arguments!, draw * IndirectCommands.PlainDrawStride),
+                                _ => LightCapsule.DrawIndirect(context, culler.Arguments!, draw * IndirectCommands.PlainDrawStride),
+                            };
+                            if (drawn)
+                            {
+                                continue;
+                            }
+                        }
+                        catch (Exception ex) when (ex is not DeviceLostException)
+                        {
+                            culler = null;
+                            failed?.Invoke(ex);
+                        }
+                    }
+
+                    context.VertexShader.SetShaderResources(0, group.Buffer.SRV);
+                    context.PixelShader.SetShaderResources(6, group.Buffer.SRV);
+                    switch (group.Type)
+                    {
+                        case LightType.Point: LightSphere.DrawInstanced(context, group.Buffer.StructCount); break;
+                        case LightType.Spot: LightCone.DrawInstanced(context, group.Buffer.StructCount); break;
+                        default: LightCapsule.DrawInstanced(context, group.Buffer.StructCount); break;
+                    }
                 }
             }
 
@@ -511,6 +533,11 @@ namespace CodeWalker.Rendering
             context.PixelShader.SetShaderResources(0, null, null, null, null, null, null, null);
             context.PixelShader.SetSamplers(0, null, null);
         }
+
+        /// <summary>For tests: lights outside of the view are drawn, too.</summary>
+        internal bool DrawsHidden;
+        /// <summary>For tests: how many lights of models were drawn the last time.</summary>
+        internal int DrawnLights { get; private set; }
 
         public void RenderLights(DeviceContext context, Camera camera, List<RenderableLightInst> lights, float timeOfDay)
         {
@@ -552,6 +579,8 @@ namespace CodeWalker.Rendering
             context.PixelShader.SetSampler(0, SampleStateLinear);
 
 
+            var planes = new ViewPlanes(camera.ViewProjMatrix);
+            DrawnLights = 0;
             for (int i = 0; i < lights.Count; i++)
             {
                 var li = lights[i];
@@ -586,6 +615,12 @@ namespace CodeWalker.Rendering
                 LightInstVars.Vars.InstType = (uint)rl.Type;
                 LightInstVars.Vars.InstCullingPlaneOffset = rl.CullingPlaneOffset;
                 LightInstVars.Vars.InstCullingPlaneEnable = ((rl.Flags & 0x40000) != 0) ? 1u : 0u;
+                ref var vars = ref LightInstVars.Vars;
+                if (!DrawsHidden && !planes.IsInView(new LightVolume(rl.Type, vars.InstPosition, vars.InstDirection, vars.InstTangentX, vars.InstTangentY, rl.Falloff,
+                    (rl.Type == LightType.Capsule) ? vars.InstCapsuleExtent.X * 0.5f : rl.ConeOuterAngle)))
+                {
+                    continue;
+                }
                 var ptex = rl.RenderableProjectedTexture;
                 bool useTexture = (ptex != null) && ptex.IsLoaded && (ptex.ShaderResourceView != null);
                 LightInstVars.Vars.InstTextureEnable = useTexture ? 1u : 0u;
@@ -593,6 +628,7 @@ namespace CodeWalker.Rendering
                 LightInstVars.Update(context);
                 LightInstVars.SetVSCBuffer(context, 1);
                 LightInstVars.SetPSCBuffer(context, 2);
+                DrawnLights++;
 
                 switch (rl.Type)
                 {

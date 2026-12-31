@@ -163,6 +163,15 @@
     <FxCompile Include="GpuWorldDepthCS.hlsl"><Filter>GPU scene</Filter></FxCompile>
     <FxCompile Include="GpuWorldDepthMSCS.hlsl"><Filter>GPU scene</Filter></FxCompile>
     <FxCompile Include="GpuWorldPyramidCS.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuCullGrassCS.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuCullLightsCS.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuCullListCS.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuCullCopyCS.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuCullDrawsCS.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GrassVS_PNCT.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GrassVS_PNCCT.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GrassVS_PNCTX.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GrassVS_PNCCTX.hlsl"><Filter>GPU scene</Filter></FxCompile>
     <FxCompile Include="GpuWorldOcclusionCS.hlsl"><Filter>GPU scene</Filter></FxCompile>
     <FxCompile Include="GpuWorldShadowCullCS.hlsl"><Filter>GPU scene</Filter></FxCompile>
     <FxCompile Include="GpuWorldShadowRangeCS.hlsl"><Filter>GPU scene</Filter></FxCompile>
@@ -343,6 +352,9 @@
     <None Include="GpuView.hlsli"><Filter>GPU scene</Filter></None>
     <None Include="GpuWorld.hlsli"><Filter>GPU scene</Filter></None>
     <None Include="GpuOcclusion.hlsli"><Filter>GPU scene</Filter></None>
+    <None Include="GpuPyramid.hlsli"><Filter>GPU scene</Filter></None>
+    <None Include="GpuCull.hlsli"><Filter>GPU scene</Filter></None>
+    <None Include="GpuCullLight.hlsli"><Filter>GPU scene</Filter></None>
     <None Include="GpuWorldDepth.hlsli"><Filter>GPU scene</Filter></None>
     <None Include="GpuShadowCull.hlsli"><Filter>GPU scene</Filter></None>
     <None Include="GpuShadowBounds.hlsli"><Filter>GPU scene</Filter></None>

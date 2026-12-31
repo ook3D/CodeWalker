@@ -14,7 +14,7 @@ namespace CodeWalker.WinForms.Tests.Direct3D12;
 public sealed class GpuOcclusionTests(ITestOutputHelper output)
 {
     /// <summary>A world that is drawn twice, without what is hidden and with all of it.</summary>
-    private sealed class View : IDisposable
+    internal sealed class View : IDisposable
     {
         private readonly TestDevice test;
 
@@ -49,14 +49,7 @@ public sealed class GpuOcclusionTests(ITestOutputHelper output)
         /// <param name="jitter">In pixels, as for the upscalers.</param>
         public void Look(Vector3 from, float yaw = 0, float pitch = 0, Vector2 jitter = default)
         {
-            Camera.SetAuthoredPose(from, Quaternion.RotationAxis(Vector3.UnitX, -MathUtil.PiOverTwo + pitch) * Quaternion.RotationAxis(Vector3.UnitZ, yaw));
-            Camera.Update(1 / 60f);
-            var offset = Matrix.Identity; // as in SceneUpscaler.GetSceneCamera
-            offset.M41 = 2 * jitter.X / Rig.Width;
-            offset.M42 = -2 * jitter.Y / Rig.Height;
-            Camera.ProjMatrix *= offset;
-            Camera.ViewProjMatrix *= offset;
-            Camera.UpdateProj = true; // so that the next one starts without it
+            Rig.Look(from, yaw, pitch, jitter);
         }
 
         public Archetype AddModel(params RenderableGeometry[] geometries)
@@ -188,7 +181,7 @@ public sealed class GpuOcclusionTests(ITestOutputHelper output)
 
     /// <summary>Blocks of houses on flat ground, and things with all kinds of materials between and in them.</summary>
     /// <param name="maps">That the houses and the things are spread over.</param>
-    private static void AddCity(TestDevice test, View view, Random random, int things = 180, int maps = 1)
+    internal static void AddCity(TestDevice test, View view, Random random, int things = 180, int maps = 1)
     {
         var textures = TestMaterials.CreateTextures(test.Device, 9);
         var solid = Enumerable.Range(0, 4).Select(i => TestModels.Texture(test.Device, 50 + i, false, solid: true)).ToArray();
@@ -221,7 +214,7 @@ public sealed class GpuOcclusionTests(ITestOutputHelper output)
         }
     }
 
-    private static Vector3 NextPlace(Random random) => new(random.Next(-3, 3) * 16 + 8 + random.NextFloat(-1, 1), random.NextFloat(-60, 40), random.NextFloat(0.5f, 6));
+    internal static Vector3 NextPlace(Random random) => new(random.Next(-3, 3) * 16 + 8 + random.NextFloat(-1, 1), random.NextFloat(-60, 40), random.NextFloat(0.5f, 6));
 
     [Theory]
     [AdapterData(TestAdapter.Warp, true, true, 1, 48, 32, false)] // for the first run of a new shader
@@ -793,7 +786,7 @@ public sealed class GpuOcclusionTests(ITestOutputHelper output)
 
     /// <summary>What was computed for the box of a mesh.</summary>
     /// <param name="Nearest">The greatest depth.</param>
-    private readonly record struct ScreenBox(bool Known, double Left, double Top, double Right, double Bottom, double Nearest);
+    internal readonly record struct ScreenBox(bool Known, double Left, double Top, double Right, double Bottom, double Nearest);
 
     /// <summary>As in GpuOcclusion.hlsli, but with more digits and without anything to spare.</summary>
     private static ScreenBox GetScreenBox(View view, int meshSlot, int entitySlot, bool wind = true)
@@ -834,6 +827,12 @@ public sealed class GpuOcclusionTests(ITestOutputHelper output)
             var high = Enumerable.Range(0, 3).Select(i => corners.Max(corner => corner[i]) + reach[i]).ToArray();
             corners = [.. Enumerable.Range(0, 8).Select(i => new[] { (i & 1) != 0 ? high[0] : low[0], (i & 2) != 0 ? high[1] : low[1], (i & 4) != 0 ? high[2] : low[2] })];
         }
+        return GetScreenBox(view, corners);
+    }
+
+    /// <param name="corners">Relative to the camera.</param>
+    internal static ScreenBox GetScreenBox(View view, List<double[]> corners)
+    {
         var matrix = view.Camera.ViewProjMatrix;
         var result = new ScreenBox(true, double.MaxValue, double.MaxValue, double.MinValue, double.MinValue, double.MinValue);
         foreach (var corner in corners)
@@ -847,7 +846,7 @@ public sealed class GpuOcclusionTests(ITestOutputHelper output)
     }
 
     /// <summary>The farthest depth of each cell, level by level, from the samples themselves.</summary>
-    private static List<float[,]> GetPyramid(Picture depth, int width)
+    internal static List<float[,]> GetPyramid(Picture depth, int width)
     {
         var samples = depth.Width / width;
         var level = new float[(depth.Height + 3) / 4, (width + 3) / 4];
@@ -884,7 +883,7 @@ public sealed class GpuOcclusionTests(ITestOutputHelper output)
 
     /// <param name="spare">Pixels around the box.</param>
     /// <param name="nearer">Part by which it is nearer than computed.</param>
-    private static bool IsHidden(ScreenBox box, List<float[,]> pyramid, int width, int height, double spare, double nearer)
+    internal static bool IsHidden(ScreenBox box, List<float[,]> pyramid, int width, int height, double spare, double nearer)
     {
         if (!box.Known)
         {

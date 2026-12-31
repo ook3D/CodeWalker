@@ -2278,7 +2278,7 @@ namespace CodeWalker.Rendering
         {
             foreach (var updatelodlights in LodManager.UpdateLodLights)
             {
-                renderableCache.InvalidateImmediate(updatelodlights);
+                renderableCache.UpdateEnabled(updatelodlights, context.Device);
             }
         }
 

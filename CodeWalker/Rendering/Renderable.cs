@@ -1479,16 +1479,29 @@ namespace CodeWalker.Rendering
 
         public void RenderInstanced(DeviceContext context, int instCount)
         {
+            if (SetBuffers(context))
+            {
+                context.DrawIndexedInstanced(IndexCount, instCount, 0, 0, 0);
+            }
+        }
+
+        /// <summary>The same with a count that only the GPU knows.</summary>
+        internal bool RenderIndirect(DeviceContext context, Buffer arguments, int offset)
+        {
+            return SetBuffers(context) && context.DrawIndexedIndirect(arguments, offset);
+        }
+
+        private bool SetBuffers(DeviceContext context)
+        {
             if ((VertexBuffer == null) || (IndexBuffer == null))
             {
-                return;
+                return false;
             }
 
             context.InputAssembler.PrimitiveTopology = Topology;
             context.InputAssembler.SetVertexBuffers(0, VBBinding);
             context.InputAssembler.SetIndexBuffer(IndexBuffer, CodeWalker.Rendering.Direct3D12.Format.R16_UInt, 0);
-
-            context.DrawIndexedInstanced(IndexCount, instCount, 0, 0, 0);
+            return true;
         }
 
     }
@@ -1824,13 +1837,59 @@ namespace CodeWalker.Rendering
             public float OuterAngleOrCapExt;//outer angle for cone, cap extent for capsule
         }
 
-        public LODLight[] Points = [];
-        public LODLight[] Spots = [];
-        public LODLight[] Caps = [];
+        /// <summary>The lights of one type, in the order of the file. Those that are off have no hours.</summary>
+        internal sealed class Group(LightType type, LODLight[] lights, YmapLODLight[] owners)
+        {
+            private const uint Hours = 0xFFFFFF;
+            private const int FlagsOffset = 28;
 
-        public GpuSBuffer<LODLight>? PointsBuffer { get; set; }
-        public GpuSBuffer<LODLight>? SpotsBuffer { get; set; }
-        public GpuSBuffer<LODLight>? CapsBuffer { get; set; }
+            public readonly LightType Type = type;
+            public readonly LODLight[] Lights = lights;
+            public GpuSBuffer<LODLight>? Buffer { get; private set; }
+
+            public static uint GetFlags(YmapLODLight light)
+            {
+                return light.Enabled ? light.TimeAndStateFlags : light.TimeAndStateFlags & ~Hours;
+            }
+
+            public void Load(Device device)
+            {
+                Buffer ??= new GpuSBuffer<LODLight>(device, Lights);
+            }
+
+            /// <summary>Writes the flags that are not those of the file any more. Has to come before the lights are drawn in a frame.</summary>
+            public void UpdateEnabled(Device device)
+            {
+                var ranges = new List<(int Offset, int Size)>();
+                for (int i = 0; i < Lights.Length; i++)
+                {
+                    var flags = GetFlags(owners[i]);
+                    if (Lights[i].TimeAndStateFlags != flags)
+                    {
+                        Lights[i].TimeAndStateFlags = flags;
+                        ranges.Add((i * 80 + FlagsOffset, sizeof(uint)));
+                    }
+                }
+                if (ranges.Count > 64)
+                {
+                    var start = ranges[0].Offset;
+                    ranges = [(start, ranges[^1].Offset + sizeof(uint) - start)];
+                }
+                device.QueueUpdate(Buffer!.Buffer!.BufferCore, MemoryMarshal.AsBytes(Lights.AsSpan()), CollectionsMarshal.AsSpan(ranges));
+            }
+
+            public void Unload()
+            {
+                Buffer?.Dispose();
+                Buffer = null;
+            }
+        }
+
+        private readonly Lock loading = new(); //an update on the render thread may meet the content thread
+        private YmapLODLight[]? source;
+
+        /// <summary>In the order in which they are drawn.</summary>
+        internal Group[] Groups { get; private set; } = [];
 
 
         public override void Init(YmapFile key)
@@ -1839,99 +1898,83 @@ namespace CodeWalker.Rendering
 
             var ll = key.LODLights;
             var dll = key.Parent?.DistantLODLights;
+            var lights = (dll != null) ? ll?.LodLights : null;
 
-            if (ll == null) return;
-            if (dll == null) return;
-
-            if (ll.LodLights == null) 
-            { return; }
-
-            var n = ll.LodLights.Length;
-
-            if (n <= 0)
-            { return; }
-
-
-            var points = new List<LODLight>();
-            var spots = new List<LODLight>();
-            var caps = new List<LODLight>();
-
-            for (int i = 0; i < n; i++)
+            var groups = new List<Group>();
+            foreach (var type in new[] { LightType.Point, LightType.Spot, LightType.Capsule })
             {
-                var l = ll.LodLights[i];
-                if (l.Enabled == false) continue;
-                var light = new LODLight();
-                light.Position = l.Position;
-                light.Colour = (uint)l.Colour.ToBgra();
-                light.Direction = l.Direction;
-                light.TimeAndStateFlags = l.TimeAndStateFlags;
-                light.TangentX = new Vector4(l.TangentX, 0.0f);
-                light.TangentY = new Vector4(l.TangentY, 0.0f);
-                light.Falloff = l.Falloff;
-                light.FalloffExponent = l.FalloffExponent;
-                light.InnerAngle = l.ConeInnerAngle * 0.012319971f; //pi/255
-                light.OuterAngleOrCapExt = l.ConeOuterAngleOrCapExt * 0.012319971f; //pi/255
-                var type = l.Type;
-                switch (type)
+                var owners = lights?.Where(l => l.Type == type).ToArray() ?? [];
+                if (owners.Length > 0)
                 {
-                    case LightType.Point:
-                        points.Add(light);
-                        break;
-                    case LightType.Spot:
-                        spots.Add(light);
-                        break;
-                    case LightType.Capsule:
-                        light.OuterAngleOrCapExt = l.ConeOuterAngleOrCapExt * 0.25f;
-                        caps.Add(light);
-                        break;
-                    default: break;//just checking...
+                    groups.Add(new Group(type, Array.ConvertAll(owners, GetLight), owners));
                 }
             }
 
-            Points = points.ToArray();
-            Spots = spots.ToArray();
-            Caps = caps.ToArray();
+            lock (loading)
+            {
+                IsLoaded = false;
+                foreach (var group in Groups)
+                {
+                    group.Unload();
+                }
+                Groups = [.. groups];
+                source = lights;
+                DataSize = groups.Sum(group => group.Lights.Length) * 80;
+            }
+        }
 
-            DataSize = (points.Count + spots.Count + caps.Count) * 80;
+        private static LODLight GetLight(YmapLODLight l)
+        {
+            var light = new LODLight();
+            light.Position = l.Position;
+            light.Colour = (uint)l.Colour.ToBgra();
+            light.Direction = l.Direction;
+            light.TimeAndStateFlags = Group.GetFlags(l);
+            light.TangentX = new Vector4(l.TangentX, 0.0f);
+            light.TangentY = new Vector4(l.TangentY, 0.0f);
+            light.Falloff = l.Falloff;
+            light.FalloffExponent = l.FalloffExponent;
+            light.InnerAngle = l.ConeInnerAngle * 0.012319971f; //pi/255
+            light.OuterAngleOrCapExt = l.ConeOuterAngleOrCapExt * ((l.Type == LightType.Capsule) ? 0.25f : 0.012319971f); //pi/255
+            return light;
+        }
 
+        /// <summary>Turns lights on and off as they are in the file now. Those that are off stay in their place.</summary>
+        /// <returns>False if that is not enough, and they have to be made again.</returns>
+        internal bool UpdateEnabled(Device device)
+        {
+            if (!IsLoaded || !ReferenceEquals(source, Key.LODLights?.LodLights))
+            {
+                return false;
+            }
+            foreach (var group in Groups)
+            {
+                group.UpdateEnabled(device);
+            }
+            return true;
         }
 
         public override void Load(Device device)
         {
-            if ((Points != null) && (Points.Length > 0))
+            lock (loading)
             {
-                PointsBuffer = new GpuSBuffer<LODLight>(device, Points);
+                foreach (var group in Groups)
+                {
+                    group.Load(device);
+                }
+                IsLoaded = true;
             }
-            if ((Spots != null) && (Spots.Length > 0))
-            {
-                SpotsBuffer = new GpuSBuffer<LODLight>(device, Spots);
-            }
-            if ((Caps != null) && (Caps.Length > 0))
-            {
-                CapsBuffer = new GpuSBuffer<LODLight>(device, Caps);
-            }
-
-            IsLoaded = true;
         }
 
         public override void Unload()
         {
-            IsLoaded = false;
-
-            if (PointsBuffer != null)
+            lock (loading)
             {
-                PointsBuffer.Dispose();
-                PointsBuffer = null;
-            }
-            if (SpotsBuffer != null)
-            {
-                SpotsBuffer.Dispose();
-                SpotsBuffer = null;
-            }
-            if (CapsBuffer != null)
-            {
-                CapsBuffer.Dispose();
-                CapsBuffer = null;
+                IsLoaded = false;
+                foreach (var group in Groups)
+                {
+                    group.Unload();
+                }
             }
         }
     }

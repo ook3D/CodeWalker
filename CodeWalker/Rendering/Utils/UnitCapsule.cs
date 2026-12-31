@@ -233,12 +233,25 @@ namespace CodeWalker.Rendering
 
         public void DrawInstanced(DeviceContext context, int count)
         {
+            SetBuffers(context);
+            context.DrawIndexedInstanced(indexcount, count, 0, 0, 0);
+        }
+
+        public int IndexCount => indexcount;
+
+        /// <summary>As <see cref="DrawInstanced"/>, with a count that only the GPU knows.</summary>
+        internal bool DrawIndirect(DeviceContext context, Buffer arguments, int offset)
+        {
+            SetBuffers(context);
+            return context.DrawIndexedIndirect(arguments, offset);
+        }
+
+        private void SetBuffers(DeviceContext context)
+        {
             context.InputAssembler.InputLayout = InputLayout;
             context.InputAssembler.PrimitiveTopology = PrimitiveTopology.TriangleList;
             context.InputAssembler.SetVertexBuffers(0, vbbinding);
             context.InputAssembler.SetIndexBuffer(IndexBuffer, Format.R32_UInt, 0);
-
-            context.DrawIndexedInstanced(indexcount, count, 0, 0, 0);
         }
 
 

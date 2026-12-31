@@ -141,6 +141,8 @@ namespace CodeWalker.Rendering.Direct3D12
         /// <summary>Vertex buffer, index buffer, two numbers, and the arguments of an indexed draw.</summary>
         public const int DrawStride = 60;
         public const int DispatchStride = 12;
+        /// <summary>The arguments of an indexed draw and nothing else.</summary>
+        public const int PlainDrawStride = 20;
 
         /// <summary>Parts of the pipeline names on disk. Raise them when the root signature changes.</summary>
         private const string ComputeLayout = "Compute 2";
@@ -181,6 +183,8 @@ namespace CodeWalker.Rendering.Direct3D12
         public readonly D12.ID3D12CommandSignature Draws;
         /// <summary>One command per call: a current AMD driver runs only the first of several.</summary>
         public readonly D12.ID3D12CommandSignature Dispatches;
+        /// <summary>For draws with whatever is bound, see <see cref="DeviceContext.DrawIndexedIndirect"/>.</summary>
+        public readonly D12.ID3D12CommandSignature PlainDraws;
 
         public readonly D12.ID3D12RootSignature MaterialRoot;
         public readonly D12.ID3D12CommandSignature MaterialDraws;
@@ -210,6 +214,11 @@ namespace CodeWalker.Rendering.Direct3D12
             {
                 ByteStride = DispatchStride,
                 IndirectArguments = [new D12.IndirectArgumentDescription { Type = D12.IndirectArgumentType.Dispatch }],
+            }, null);
+            PlainDraws = native.CreateCommandSignature<D12.ID3D12CommandSignature>(new D12.CommandSignatureDescription
+            {
+                ByteStride = PlainDrawStride,
+                IndirectArguments = [new D12.IndirectArgumentDescription { Type = D12.IndirectArgumentType.DrawIndexed }],
             }, null);
 
             MaterialRoot = CreateMaterialRoot();
@@ -373,6 +382,7 @@ namespace CodeWalker.Rendering.Direct3D12
             MaterialRoot.Dispose();
             Draws.Dispose();
             Dispatches.Dispose();
+            PlainDraws.Dispose();
             DrawRoot.Dispose();
             ComputeRoot.Dispose();
         }

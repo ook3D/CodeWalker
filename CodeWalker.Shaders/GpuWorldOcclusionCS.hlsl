@@ -27,38 +27,6 @@ RWStructuredBuffer<uint> Seen : register(u4);
 
 #define RESULT_HIDDEN 2
 
-bool IsBehind(ScreenBox box)
-{
-    float farthest = -1e30;
-    [branch]
-    if (box.Known)
-    {
-        uint2 low = (uint2)clamp(floor(box.Low), 0, ViewSize - 1);
-        uint2 high = (uint2)clamp(floor(box.High), 0, ViewSize - 1);
-        // the finest level in which it covers four cells in each direction at most
-        uint number = 0;
-        [loop]
-        while (((number + 1) < LevelCount) && any(((high >> (number + 2)) - (low >> (number + 2))) > 3))
-        {
-            number++;
-        }
-        DepthLevel level = Levels[number];
-        low >>= number + 2;
-        high >>= number + 2;
-        farthest = 1;
-        [loop]
-        for (uint y = low.y; y <= high.y; y++)
-        {
-            [loop]
-            for (uint x = low.x; x <= high.x; x++)
-            {
-                farthest = min(farthest, Pyramid[level.First + (y * level.Width) + x]);
-            }
-        }
-    }
-    return box.Nearest < farthest;
-}
-
 [numthreads(64, 1, 1)]
 void main(uint3 id : SV_DispatchThreadID)
 {
@@ -93,7 +61,7 @@ void main(uint3 id : SV_DispatchThreadID)
         hidden = IsOutside(box);
         if (!hidden && !(KeepsTerrain && (bounds.Flags & BOUNDS_TERRAIN)))
         {
-            hidden = IsBehind(box);
+            hidden = IsBehind(box, Pyramid, Levels);
         }
     }
     if (hidden)

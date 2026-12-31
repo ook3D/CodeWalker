@@ -120,7 +120,7 @@ internal sealed class RendererRig : IDisposable
         RenderWorld();
     }
 
-    private void RenderWorld()
+    public void RenderWorld()
     {
         if (Shaders.GpuScene != null)
         {

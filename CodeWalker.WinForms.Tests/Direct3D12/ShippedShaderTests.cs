@@ -68,6 +68,10 @@ public sealed class ShippedShaderTests(ITestOutputHelper output) : LayerTest
         foreach (var (pixel, targets) in new[] { ("BasicPS", forward), ("BasicPS_Deferred", deferred) })
         {
             Add("BasicVS_PNCT", pixel, targets, VertexType.Default, VertexType.PNCH2);
+            Add("GrassVS_PNCT", pixel, targets, VertexType.Default, VertexType.PNCH2);
+            Add("GrassVS_PNCCT", pixel, targets, VertexType.PNCCT);
+            Add("GrassVS_PNCTX", pixel, targets, VertexType.DefaultEx, VertexType.PCCH2H4);
+            Add("GrassVS_PNCCTX", pixel, targets, VertexType.PNCCTX);
             Add("BasicVS_PNCTT", pixel, targets, VertexType.PNCTT);
             Add("BasicVS_PNCTTT", pixel, targets, VertexType.PNCTTT);
             Add("BasicVS_PNCCT", pixel, targets, VertexType.PNCCT);

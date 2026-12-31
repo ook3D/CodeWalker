@@ -651,6 +651,7 @@ namespace CodeWalker.Rendering
             passesBegun = false;
             PrepareGpuScene();
             ChooseWorld(context);
+            CullDetails(context, timeOfDay);
             GroupBatches();
 
             FrameBenchmark.Lap(FramePhase.GroupBatches);
@@ -745,8 +746,9 @@ namespace CodeWalker.Rendering
                 SetEntityAmbient(context, Vector2.One);
                 for (int i = 0; i < RenderInstBatches.Count; i++)
                 {
-                    RenderInstancedBatch(context, RenderInstBatches[i]);
+                    RenderInstancedBatch(context, i);
                 }
+                context.VertexShader.SetShaderResource(3, null);
                 Basic.UnbindResources(context);
                 Basic.AlphaScale = 1.0f;
                 Basic.DecalMode = false;
@@ -839,7 +841,7 @@ namespace CodeWalker.Rendering
                 {
                     context.OutputMerger.BlendState = bsAdd; //additive blend for lights...
                     context.OutputMerger.DepthStencilState = dsDisableWriteRev;//only render parts behind or at surface
-                    DefScene.RenderLights(context, camera, RenderLODLights, timeOfDay);
+                    DefScene.RenderLights(context, camera, RenderLODLights, timeOfDay, GpuScene?.Culler, StopGpuDriven);
                 }
 
                 if (RenderLights.Count > 0)
@@ -1131,6 +1133,23 @@ namespace CodeWalker.Rendering
                 {
                     PickAgain(); //what the CPU has enqueued does not go with what the GPU would draw
                 }
+            }
+            catch (Exception ex) when (ex is not DeviceLostException)
+            {
+                StopGpuDriven(ex);
+            }
+        }
+
+        /// <summary>Lets the GPU find out which grass and LOD lights can be seen. All are drawn if it does not.</summary>
+        private void CullDetails(DeviceContext context, float timeOfDay)
+        {
+            if ((GpuScene == null) || wireframe)
+            {
+                return;
+            }
+            try
+            {
+                GpuScene.Culler.Cull(context, Camera, GpuScene.World, Basic.WindVector, timeOfDay, RenderInstBatches, RenderLODLights, (DefScene != null) ? DefScene.GetIndexCount : null);
             }
             catch (Exception ex) when (ex is not DeviceLostException)
             {
@@ -1613,9 +1632,30 @@ namespace CodeWalker.Rendering
             Basic.UnbindResources(context);
         }
 
-        private void RenderInstancedBatch(DeviceContext context, RenderableInstanceBatchInst batch)
+        /// <summary>Draws the part of a batch of grass that can be seen, if the GPU knows it.</summary>
+        private bool DrawSeenGrass(DeviceContext context, int index, int number, RenderableGeometry geom)
         {
-            Basic.SetInstanceVars(context, batch.Batch);
+            if (GpuScene == null)
+            {
+                return false;
+            }
+            try
+            {
+                return GpuScene.Culler.DrawGrass(context, index, number, geom);
+            }
+            catch (Exception ex) when (ex is not DeviceLostException)
+            {
+                StopGpuDriven(ex);
+                return false;
+            }
+        }
+
+        private void RenderInstancedBatch(DeviceContext context, int index)
+        {
+            var batch = RenderInstBatches[index];
+            var start = GpuScene?.Culler.GetGrassStart(index) ?? -1;
+            var number = 0;
+            Basic.SetInstanceVars(context, batch.Batch, Math.Max(start, 0));
 
             if (batch.Renderable.HDModels.Length > 1)
             { }
@@ -1631,6 +1671,11 @@ namespace CodeWalker.Rendering
                     if (Basic.SetInputLayout(context, geom.VertexType))
                     {
                         Basic.SetGeomVars(context, geom);
+                        if ((start >= 0) && DrawSeenGrass(context, index, number++, geom))
+                        {
+                            continue;
+                        }
+                        Basic.SetInputLayout(context, geom.VertexType); //the shader may be another one now
                         geom.RenderInstanced(context, batch.Batch.InstanceCount);
                     }
                 }

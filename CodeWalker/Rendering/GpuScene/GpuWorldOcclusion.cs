@@ -48,6 +48,8 @@ namespace CodeWalker.Rendering
         internal bool DrawsHidden;
         internal Texture2D? OcclusionDepth => depthTexture;
         internal Buffer? Pyramid => pyramid;
+        /// <summary>The pyramid is that of this frame, and all that is in it will be drawn.</summary>
+        internal bool HasPyramid;
         internal IReadOnlyList<DepthLevelRow> DepthLevels => depthLevels;
 
         private long OcclusionMemory => SizeOf(pyramid) + SizeOf(seen) + SizeOf(occluders) + SizeOf(occluderCounts)
@@ -124,6 +126,11 @@ namespace CodeWalker.Rendering
             pyramid = GpuScene.CreateTable(device, level.First, sizeof(float));
         }
 
+        internal ulong WriteLevels(DeviceContext context)
+        {
+            return Write<DepthLevelRow>(context, CollectionsMarshal.AsSpan(depthLevels));
+        }
+
         /// <summary>Takes the hidden meshes out of the lists, before their keys are sorted.</summary>
         private void HideOccluded(DeviceContext context, in OcclusionView view)
         {
@@ -153,7 +160,7 @@ namespace CodeWalker.Rendering
                 MinimumArea = size.Width * size.Height * MinimumOccluder,
             };
             compute.SetFrame(Write<OcclusionRow>(context, new ReadOnlySpan<OcclusionRow>(in row)));
-            var levels = Write<DepthLevelRow>(context, CollectionsMarshal.AsSpan(depthLevels));
+            var levels = WriteLevels(context);
             var groups = Groups(itemCapacity, 64);
             compute.Run(occluderShader, groups, 0, 0, 0, [scene.Entities.Buffer, scene.EntityDraws.Buffer, scene.Meshes.Buffer, scene.MeshBounds.Buffer, items, keys, pageCounts, null, seen],
                 [occluders, occluderCounts, results]);

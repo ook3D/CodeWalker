@@ -110,7 +110,7 @@ namespace CodeWalker.Rendering
     public struct BasicShaderInstLocals
     {
         public Vector3 vecBatchAabbMin;
-        public float instPad0;
+        public uint GrassListStart; //only read by the shaders that have a list
         public Vector3 vecBatchAabbDelta;
         public float instPad1;
         public Vector4 vecPlayerPos;
@@ -966,7 +966,8 @@ namespace CodeWalker.Rendering
         }
 
 
-        public void SetInstanceVars(DeviceContext context, RenderableInstanceBatch batch)
+        /// <param name="listStart">Of the instances that are drawn, if there is a list of them.</param>
+        public void SetInstanceVars(DeviceContext context, RenderableInstanceBatch batch, int listStart = 0)
         {
             var gb = batch.Key;
 
@@ -988,6 +989,7 @@ namespace CodeWalker.Rendering
             InstGlobalVars.SetVSCBuffer(context, 5);
 
             InstLocalVars.Vars.vecBatchAabbMin = batch.AABBMin;
+            InstLocalVars.Vars.GrassListStart = (uint)listStart;
             InstLocalVars.Vars.vecBatchAabbDelta = batch.AABBMax - batch.AABBMin;
             InstLocalVars.Vars.vecPlayerPos = new Vector4(batch.Position - batch.CamRel, 1.0f);
             InstLocalVars.Vars._vecCollParams = new Vector2(2.0f, -3.0f);//range, offset

@@ -65,6 +65,13 @@ namespace CodeWalker.Rendering
             list!.SetComputeRootShaderResourceView(IndirectCommands.FirstResource + register, address);
         }
 
+        /// <summary>The same for a table that shaders write. It has to be in the state for that.</summary>
+        /// <param name="offset">In bytes, of what is the first element for the shader.</param>
+        public void SetWritten(uint register, Buffer buffer, int offset = 0)
+        {
+            list!.SetComputeRootUnorderedAccessView(IndirectCommands.FirstUnordered + register, buffer.BufferCore.Address + (ulong)offset);
+        }
+
         /// <param name="first">Two numbers at b0.</param>
         /// <param name="third">One at b2.</param>
         /// <param name="read">From t0 on. Nothing is bound for a null.</param>
@@ -75,6 +82,13 @@ namespace CodeWalker.Rendering
             {
                 return;
             }
+            Start(shader, read, written);
+            Dispatch(groups, first, second, third);
+        }
+
+        /// <summary>Everything of <see cref="Run"/> that comes before the numbers.</summary>
+        public void Start(IndirectShader shader, ReadOnlySpan<Buffer?> read, ReadOnlySpan<Buffer?> written)
+        {
             var pipeline = device.Indirect.GetCompute(shader);
             for (var i = 0; i < read.Length; i++)
             {
@@ -94,7 +108,12 @@ namespace CodeWalker.Rendering
             }
             context!.States.Flush();
             list!.SetPipelineState(pipeline);
-            list.SetComputeRoot32BitConstant(IndirectCommands.DrawConstants, first, 0);
+        }
+
+        /// <summary>Runs the shader that was started. Several of these run at the same time, so none may read what another writes.</summary>
+        public void Dispatch(int groups, uint first, uint second, uint third)
+        {
+            list!.SetComputeRoot32BitConstant(IndirectCommands.DrawConstants, first, 0);
             list.SetComputeRoot32BitConstant(IndirectCommands.DrawConstants, second, 1);
             list.SetComputeRoot32BitConstant(IndirectCommands.PassConstant, third, 0);
             list.Dispatch((uint)groups, 1, 1);

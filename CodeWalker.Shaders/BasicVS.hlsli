@@ -45,7 +45,11 @@ cbuffer VSInstGlobals : register(b5)
 cbuffer VSInstLocals : register(b6)
 {
     float3 vecBatchAabbMin;            // Offset:    0 Size:    12
+#ifdef GRASS_LIST
+    uint GrassListStart;
+#else
     float instPad0;
+#endif
     float3 vecBatchAabbDelta;          // Offset:   16 Size:    12
     float instPad1;
     float4 vecPlayerPos;               // Offset:   32 Size:    16
@@ -104,6 +108,12 @@ struct rage__fwGrassInstanceListDef__InstanceData //16 bytes, Key:2740378365 rag
     uint Ao_Pad3_u8;               // Offset:   12
 };
 StructuredBuffer<rage__fwGrassInstanceListDef__InstanceData> GrassInstances : register(t2);
+#ifdef GRASS_LIST
+StructuredBuffer<uint> GrassList : register(t3); // numbers of the instances that are drawn, see GpuCullListCS.hlsl
+#define GRASS_NUMBER(iid) GrassList[GrassListStart + iid]
+#else
+#define GRASS_NUMBER(iid) iid
+#endif
 
 
 float3 GetGrassInstancePosition(float3 ipos, float3 vc0, float3 vc1, uint iid)
@@ -311,7 +321,7 @@ float3 ModelTransform(float3 ipos, float3 vc0, float3 vc1, uint iid)
 {
     if (IsInstanced)
     {
-        return GetGrassInstancePosition(ipos, vc0, vc1, iid);
+        return GetGrassInstancePosition(ipos, vc0, vc1, GRASS_NUMBER(iid));
     }
     else
     {
@@ -350,7 +360,7 @@ float4 ColourTint(float tx, float tx2, uint iid)
     {
         //RenderableGrassInstance inst = GrassInstances[iid];
         //tnt = Unpack4x8UNF(inst.Colour);
-        rage__fwGrassInstanceListDef__InstanceData inst = GrassInstances[iid];
+        rage__fwGrassInstanceListDef__InstanceData inst = GrassInstances[GRASS_NUMBER(iid)];
         uint c = inst.ColorRGB_Scale_u8;
         float3 rgb = float3(c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF);
         tnt = float4(rgb * 0.003922, 1);

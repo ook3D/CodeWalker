@@ -288,6 +288,14 @@ namespace CodeWalker.Rendering
             if (lodlight.LodLights?.Ymap is { } ymap) lodlights.Invalidate(ymap);
             if (lodlight.DistLodLights is { } lights) distlodlights.Invalidate(lights);
         }
+        /// <summary>Turns LOD lights on and off, from the next draw on.</summary>
+        internal void UpdateEnabled(YmapLODLights lights, Device device)
+        {
+            if (lights.Ymap is { } ymap && lodlights.Find(ymap)?.UpdateEnabled(device) != true)
+            {
+                InvalidateImmediate(lights);
+            }
+        }
         public void InvalidateImmediate(YmapLODLights lodlightsonly)
         {
             if (lodlightsonly.Ymap is { } ymap && currentDevice != null) lodlights.UpdateImmediate(ymap, currentDevice);
@@ -541,6 +549,12 @@ namespace CodeWalker.Rendering
             return item;
         }
 
+
+        /// <summary>What there is already, loaded or not. This does not count as a use.</summary>
+        internal TVal? Find(TKey key)
+        {
+            return cacheitems.GetValueOrDefault(key);
+        }
 
         public void Invalidate(TKey key)
         {

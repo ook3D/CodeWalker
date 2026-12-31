@@ -412,6 +412,7 @@ namespace CodeWalker.Rendering
                 {
                     AtStep?.Invoke(WorldStep.Occlusion);
                     HideOccluded(context, view!.Value);
+                    HasPyramid = true;
                     compute.SetFrame(frameAddress);
                 }
                 if (lists.Count > 0)
@@ -432,12 +433,12 @@ namespace CodeWalker.Rendering
             AtStep?.Invoke(WorldStep.Chosen);
         }
 
-        private static int Groups(int count, int size)
+        internal static int Groups(int count, int size)
         {
             return (count + size - 1) / size;
         }
 
-        private static ulong Write<T>(DeviceContext context, ReadOnlySpan<T> rows) where T : unmanaged
+        internal static ulong Write<T>(DeviceContext context, ReadOnlySpan<T> rows) where T : unmanaged
         {
             var bytes = MemoryMarshal.AsBytes(rows);
             bytes.CopyTo(context.AllocateConstants(Math.Max(bytes.Length, 256), out var address));
@@ -446,14 +447,7 @@ namespace CodeWalker.Rendering
 
         private void Ensure(ref Buffer? buffer, int count, int stride)
         {
-            var size = (int)BitOperations.RoundUpToPowerOf2((uint)Math.Max(count, 256));
-            if (buffer != null && buffer.Description.SizeInBytes >= (long)count * stride)
-            {
-                return;
-            }
-            buffer?.Dispose();
-            buffer = null;
-            buffer = GpuScene.CreateTable(device, size, stride);
+            GpuScene.Grow(device, ref buffer, count, stride);
         }
 
         /// <summary>Has to be called before the commands are drawn.</summary>

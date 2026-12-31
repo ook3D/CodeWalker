@@ -496,7 +496,7 @@ namespace CodeWalker.Rendering.Direct3D12
 
         // ---- uploads ----
 
-        private readonly struct Upload(ResourceCore target, BufferRange range, StagingRange source, D12.PlacedSubresourceFootPrint[]? footprints)
+        private readonly struct Upload(ResourceCore target, BufferRange range, StagingRange source, D12.PlacedSubresourceFootPrint[]? footprints, List<(int Offset, int Size)>? parts = null)
         {
             public readonly ResourceCore Target = target;
 
@@ -504,6 +504,9 @@ namespace CodeWalker.Rendering.Direct3D12
             public readonly BufferRange Range = range;
             public readonly StagingRange Source = source;
             public readonly D12.PlacedSubresourceFootPrint[]? Footprints = footprints;
+
+            /// <summary>What is copied of a buffer that is in use already, or null for all of it.</summary>
+            public readonly List<(int Offset, int Size)>? Parts = parts;
         }
 
         /// <param name="data">Null fills the buffer with zeros: its range may have belonged to another buffer before.</param>
@@ -519,6 +522,46 @@ namespace CodeWalker.Rendering.Direct3D12
                 NativeMemory.Clear(staging.Data, (nuint)buffer.Size);
             }
             Enqueue(new Upload(buffer, buffer.Range, staging, null));
+        }
+
+        /// <summary>
+        /// Replaces parts of a static buffer in its place. As this runs ahead of the main list, too, nothing may have been drawn
+        /// with the buffer since the last submission.
+        /// </summary>
+        /// <param name="data">All of the new contents.</param>
+        internal unsafe void QueueUpdate(BufferCore buffer, ReadOnlySpan<byte> data, ReadOnlySpan<(int Offset, int Size)> parts)
+        {
+            if (buffer.Kind != BufferKind.Static || data.Length != buffer.Size)
+            {
+                throw new ArgumentException($"{data.Length} bytes do not replace a {buffer.Kind} buffer of {buffer.Size}.");
+            }
+            foreach (var (offset, size) in parts)
+            {
+                if (offset < 0 || size <= 0 || offset + (long)size > buffer.Size)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(parts), $"{size} bytes at {offset} are outside the buffer of {buffer.Size} bytes.");
+                }
+            }
+            if (parts.IsEmpty)
+            {
+                return;
+            }
+            lock (uploadLock)
+            {
+                // Two copies to the same place in one list have no order, so there is only one for each buffer.
+                foreach (var upload in uploads)
+                {
+                    if (upload.Target == buffer && upload.Range.Block == buffer.Range.Block && upload.Range.Offset == buffer.Range.Offset)
+                    {
+                        data.CopyTo(new Span<byte>(upload.Source.Data, buffer.Size));
+                        upload.Parts?.AddRange(parts);
+                        return;
+                    }
+                }
+            }
+            var staging = Staging.Allocate(buffer.Size);
+            data.CopyTo(new Span<byte>(staging.Data, buffer.Size));
+            Enqueue(new Upload(buffer, buffer.Range, staging, null, [.. parts]));
         }
 
         internal void QueueUpload(TextureCore texture, in D12.ResourceDescription native, ReadOnlySpan<DataBox> data)
@@ -588,12 +631,29 @@ namespace CodeWalker.Rendering.Direct3D12
             commands.Reset(allocator);
             foreach (var upload in batch)
             {
+                // waits for the draws of the last submission, which may read these
+                if (upload.Parts != null && !uploadBlocks.Contains(upload.Range.Block))
+                {
+                    uploadBlocks.Add(upload.Range.Block);
+                    uploadBarriers.Add(D12.ResourceBarrier.BarrierTransition(upload.Range.Block.Resource, D12.ResourceStates.Common, D12.ResourceStates.CopyDest));
+                }
+            }
+            if (uploadBarriers.Count > 0)
+            {
+                commands.ResourceBarrier(CollectionsMarshal.AsSpan(uploadBarriers));
+                uploadBarriers.Clear();
+            }
+            foreach (var upload in batch)
+            {
                 var staging = upload.Source;
                 if (upload.Target is BufferCore buffer)
                 {
                     var block = upload.Range.Block;
                     var target = block?.Resource ?? buffer.Native!;
-                    commands.CopyBufferRegion(target, (ulong)upload.Range.Offset, staging.Page.Resource, (ulong)staging.Offset, (ulong)buffer.Size);
+                    foreach (var (offset, size) in upload.Parts ?? [(0, buffer.Size)])
+                    {
+                        commands.CopyBufferRegion(target, (ulong)(upload.Range.Offset + offset), staging.Page.Resource, (ulong)(staging.Offset + offset), (ulong)size);
+                    }
                     if (block == null)
                     {
                         AddUploadBarrier(target, D12.ResourceStates.Common);

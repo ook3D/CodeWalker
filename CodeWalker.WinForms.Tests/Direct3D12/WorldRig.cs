@@ -82,6 +82,9 @@ internal sealed class WorldRig : IDisposable
     private readonly int samples;
     private uint instances;
     private Texture2D depth = null!;
+    private VertexShader? vertices;
+    private PixelShader? plainPixels;
+    private PixelShader? samplePixels;
 
     public int Width { get; private set; }
     public int Height { get; private set; }
@@ -90,6 +93,8 @@ internal sealed class WorldRig : IDisposable
     public readonly List<string> Failures = [];
     public Vector4 Wind = new(0.3f, 0.2f, 0.7f, 1.9f);
     public double Time = 12.25;
+    /// <summary>Of the day.</summary>
+    public float Hour = 12;
     /// <summary>Called when all is enqueued and nothing drawn yet.</summary>
     public Action? Enqueued;
 
@@ -191,10 +196,20 @@ internal sealed class WorldRig : IDisposable
     }
 
     /// <summary>From a place along +Y, with Z up.</summary>
-    public void Look(Vector3 from)
+    /// <param name="jitter">In pixels, as for the upscalers.</param>
+    public void Look(Vector3 from, float yaw = 0, float pitch = 0, Vector2 jitter = default)
     {
-        Camera.SetAuthoredPose(from, Quaternion.RotationAxis(Vector3.UnitX, -MathUtil.PiOverTwo));
+        Camera.SetAuthoredPose(from, Quaternion.RotationAxis(Vector3.UnitX, -MathUtil.PiOverTwo + pitch) * Quaternion.RotationAxis(Vector3.UnitZ, yaw));
         Camera.Update(1 / 60f);
+        if (jitter != Vector2.Zero)
+        {
+            var offset = Matrix.Identity; // as in SceneUpscaler.GetSceneCamera
+            offset.M41 = 2 * jitter.X / Width;
+            offset.M42 = -2 * jitter.Y / Height;
+            Camera.ProjMatrix *= offset;
+            Camera.ViewProjMatrix *= offset;
+            Camera.UpdateProj = true; // so that the next one starts without it
+        }
     }
 
     public void Draw(params Placed[] world) => Draw((IEnumerable<Placed>)world);
@@ -213,8 +228,17 @@ internal sealed class WorldRig : IDisposable
             inst.Batch.CamRel = inst.Batch.Position - Camera.Position;
             Shaders.Enqueue(ref inst);
         }
+        foreach (var lights in LodLights)
+        {
+            Shaders.Enqueue(lights);
+        }
+        foreach (var light in Lights)
+        {
+            var inst = light;
+            Shaders.Enqueue(ref inst);
+        }
         Enqueued?.Invoke();
-        Shaders.RenderQueued(test.Context, Camera, Wind, 12);
+        Shaders.RenderQueued(test.Context, Camera, Wind, Hour);
     }
 
     /// <summary>As Renderer.RenderRenderable does.</summary>
@@ -240,6 +264,9 @@ internal sealed class WorldRig : IDisposable
 
     /// <summary>Grass, which is drawn between the solid objects and the glass.</summary>
     public readonly List<RenderableInstanceBatchInst> Grass = [];
+    public readonly List<RenderableLODLights> LodLights = [];
+    /// <summary>Of models.</summary>
+    public readonly List<RenderableLightInst> Lights = [];
 
     public Picture DrawAndRead(params Placed[] world)
     {
@@ -289,6 +316,9 @@ internal sealed class WorldRig : IDisposable
         }
         return result;
     }
+
+    /// <summary>What deferred lights shine on.</summary>
+    public Picture ReadLit() => Read([Shaders.DefScene!.SceneColour!.SRV!]);
 
     /// <summary>All samples of the depth buffer that the world was drawn to.</summary>
     public Picture ReadDepth()
@@ -353,8 +383,11 @@ internal sealed class WorldRig : IDisposable
         description.SampleDescription = new SampleDescription(1, 0);
         using var target = new Texture2D(test.Device, description);
         using var view = new RenderTargetView(test.Device, target);
-        using var vertices = new VertexShader(test.Device, SceneShaders.Compile(Vertices, "vs_5_0"));
-        using var pixels = new PixelShader(test.Device, SceneShaders.Compile(sources[0].Description.Dimension == ShaderResourceViewDimension.Texture2DMultisampled ? Samples : Pixels, "ps_5_0"));
+        // kept, as each new shader needs a new pipeline
+        vertices ??= new VertexShader(test.Device, SceneShaders.Compile(Vertices, "vs_5_0"));
+        var hasSamples = sources[0].Description.Dimension == ShaderResourceViewDimension.Texture2DMultisampled;
+        ref var pixels = ref hasSamples ? ref samplePixels : ref plainPixels;
+        pixels ??= new PixelShader(test.Device, SceneShaders.Compile(hasSamples ? Samples : Pixels, "ps_5_0"));
         context.OutputMerger.SetRenderTargets(view);
         context.InputAssembler.PrimitiveTopology = PrimitiveTopology.TriangleList;
         context.VertexShader.Set(vertices);
@@ -373,6 +406,9 @@ internal sealed class WorldRig : IDisposable
     public void Dispose()
     {
         Shaders.Dispose();
+        vertices?.Dispose();
+        plainPixels?.Dispose();
+        samplePixels?.Dispose();
         manager.PopExportTargets();
         FreeTargets();
     }
