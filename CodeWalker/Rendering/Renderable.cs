@@ -1,12 +1,12 @@
 ﻿using CodeWalker.GameFiles;
-using SharpDX.Direct3D11;
+using CodeWalker.Rendering.Direct3D12;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using Device = SharpDX.Direct3D11.Device;
-using Buffer = SharpDX.Direct3D11.Buffer;
+using Device = CodeWalker.Rendering.Direct3D12.Device;
+using Buffer = CodeWalker.Rendering.Direct3D12.Buffer;
 using CodeWalker.World;
 using SharpDX.Direct3D;
 using SharpDX;
@@ -1413,7 +1413,7 @@ namespace CodeWalker.Rendering
 
             context.InputAssembler.PrimitiveTopology = Topology;
             context.InputAssembler.SetVertexBuffers(0, VBBinding);
-            context.InputAssembler.SetIndexBuffer(IndexBuffer, SharpDX.DXGI.Format.R16_UInt, 0);
+            context.InputAssembler.SetIndexBuffer(IndexBuffer, CodeWalker.Rendering.Direct3D12.Format.R16_UInt, 0);
 
             context.DrawIndexed(IndexCount, 0, 0);
         }
@@ -1427,7 +1427,7 @@ namespace CodeWalker.Rendering
 
             context.InputAssembler.PrimitiveTopology = Topology;
             context.InputAssembler.SetVertexBuffers(0, VBBinding);
-            context.InputAssembler.SetIndexBuffer(IndexBuffer, SharpDX.DXGI.Format.R16_UInt, 0);
+            context.InputAssembler.SetIndexBuffer(IndexBuffer, CodeWalker.Rendering.Direct3D12.Format.R16_UInt, 0);
 
             context.DrawIndexedInstanced(IndexCount, instCount, 0, 0, 0);
         }
@@ -1468,7 +1468,7 @@ namespace CodeWalker.Rendering
                         int mips = Key.Levels;
                         int rowpitch, slicepitch;
                         var totlength = Key.Data.FullData.Length;
-                        int pxsize = TextureFormats.ByteSize(Key.Format); // SharpDX.DXGI.FormatHelper.SizeOfInBytes(desc.Format);
+                        int pxsize = TextureFormats.ByteSize(Key.Format); // CodeWalker.Rendering.Direct3D12.FormatHelper.SizeOfInBytes(desc.Format);
 
                         //get databoxes for mips
                         int offset = 0;
@@ -1513,7 +1513,7 @@ namespace CodeWalker.Rendering
                             Height = Key.Height,
                             MipLevels = mips,//Texture.Levels,
                             OptionFlags = ResourceOptionFlags.None,
-                            SampleDescription = new SharpDX.DXGI.SampleDescription(1, 0),
+                            SampleDescription = new CodeWalker.Rendering.Direct3D12.SampleDescription(1, 0),
                             Usage = ResourceUsage.Default,
                             Width = Key.Width
                         };
@@ -2109,7 +2109,7 @@ namespace CodeWalker.Rendering
 
             context.InputAssembler.PrimitiveTopology = PrimitiveTopology.TriangleList;
             context.InputAssembler.SetVertexBuffers(0, VBBinding);
-            context.InputAssembler.SetIndexBuffer(IndexBuffer, SharpDX.DXGI.Format.R32_UInt, 0);
+            context.InputAssembler.SetIndexBuffer(IndexBuffer, CodeWalker.Rendering.Direct3D12.Format.R32_UInt, 0);
 
             context.DrawIndexed(IndexCount, 0, 0);
         }
@@ -2670,8 +2670,8 @@ namespace CodeWalker.Rendering
 
             context.InputAssembler.PrimitiveTopology = PrimitiveTopology.TriangleList;
             context.InputAssembler.SetVertexBuffers(0, VBBinding);
-            context.InputAssembler.SetIndexBuffer(null, SharpDX.DXGI.Format.R16_UInt, 0);
-            //context.InputAssembler.SetIndexBuffer(IndexBuffer, SharpDX.DXGI.Format.R16_UInt, 0);
+            context.InputAssembler.SetIndexBuffer(null, CodeWalker.Rendering.Direct3D12.Format.R16_UInt, 0);
+            //context.InputAssembler.SetIndexBuffer(IndexBuffer, CodeWalker.Rendering.Direct3D12.Format.R16_UInt, 0);
 
             context.Draw(VertexCount, 0);
 

@@ -5,10 +5,9 @@ using System.Text;
 using System.Threading.Tasks;
 using SharpDX;
 using SharpDX.Direct3D;
-using SharpDX.Direct3D11;
-using Device = SharpDX.Direct3D11.Device;
-using Buffer = SharpDX.Direct3D11.Buffer;
-using SharpDX.DXGI;
+using CodeWalker.Rendering.Direct3D12;
+using Device = CodeWalker.Rendering.Direct3D12.Device;
+using Buffer = CodeWalker.Rendering.Direct3D12.Buffer;
 
 namespace CodeWalker.Rendering
 {
@@ -181,7 +180,7 @@ namespace CodeWalker.Rendering
                 context.InputAssembler.PrimitiveTopology = PrimitiveTopology.TriangleList;
             }
             context.InputAssembler.SetVertexBuffers(0, vbbinding);
-            context.InputAssembler.SetIndexBuffer(IndexBuffer, SharpDX.DXGI.Format.R32_UInt, 0);
+            context.InputAssembler.SetIndexBuffer(IndexBuffer, CodeWalker.Rendering.Direct3D12.Format.R32_UInt, 0);
 
             context.DrawIndexed(indexcount, 0, 0);
         }
@@ -199,7 +198,7 @@ namespace CodeWalker.Rendering
                 context.InputAssembler.PrimitiveTopology = PrimitiveTopology.TriangleList;
             }
             context.InputAssembler.SetVertexBuffers(0, vbbinding);
-            context.InputAssembler.SetIndexBuffer(IndexBuffer, SharpDX.DXGI.Format.R32_UInt, 0);
+            context.InputAssembler.SetIndexBuffer(IndexBuffer, CodeWalker.Rendering.Direct3D12.Format.R32_UInt, 0);
 
             context.DrawIndexedInstanced(indexcount, count, 0, 0, 0);
         }

@@ -262,7 +262,7 @@ namespace CodeWalker.Rendering.Direct3D12
                     else
                     {
                         PageCount--;
-                        candidate.Dispose();
+                        device.FreeLater(candidate);
                     }
                 }
             }

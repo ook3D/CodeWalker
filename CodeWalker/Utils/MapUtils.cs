@@ -4,7 +4,7 @@ using System.Globalization;
 using System.ComponentModel;
 using System.Collections.Generic;
 using SharpDX;
-using SharpDX.Direct3D11;
+using CodeWalker.Rendering.Direct3D12;
 using CodeWalker.Utils;
 
 namespace CodeWalker

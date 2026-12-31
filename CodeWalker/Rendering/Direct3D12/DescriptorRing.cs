@@ -16,7 +16,7 @@ namespace CodeWalker.Rendering.Direct3D12
         // The most a heap may hold on resource binding tier 1.
         public const int MaximumSize = 1_000_000;
 
-        private const int BucketCount = 1 << 14;
+        private const int BucketCount = 1 << 16;
 
         private readonly Device device;
         private readonly int maximum;

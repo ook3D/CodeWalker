@@ -37,6 +37,9 @@ A run is rejected, and retried twice, when the view is empty (no textures, nothi
 background), the window was covered or had the wrong size, other processes used over 15% of the CPU (`--max-other-cpu`),
 the requested upscaler was not active, or the harness failed.
 
+An unhandled error in the app ends the run without a dialog, goes to the run's `harness-error.txt` and fails the capture; that
+run is not repeated.
+
 ## How it drives the app
 
 `harness/` is loaded with `DOTNET_STARTUP_HOOKS` and works by reflection, so the app needs no changes. World view scenes use the

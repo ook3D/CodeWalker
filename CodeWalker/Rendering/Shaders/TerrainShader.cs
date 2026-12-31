@@ -1,14 +1,13 @@
-﻿using SharpDX.Direct3D11;
-using SharpDX.DXGI;
+﻿using CodeWalker.Rendering.Direct3D12;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using Device = SharpDX.Direct3D11.Device;
-using Buffer = SharpDX.Direct3D11.Buffer;
-using MapFlags = SharpDX.Direct3D11.MapFlags;
+using Device = CodeWalker.Rendering.Direct3D12.Device;
+using Buffer = CodeWalker.Rendering.Direct3D12.Buffer;
+using MapFlags = CodeWalker.Rendering.Direct3D12.MapFlags;
 using SharpDX;
 using CodeWalker.GameFiles;
 using CodeWalker.World;

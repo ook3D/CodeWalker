@@ -2,10 +2,10 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using CodeWalker.Rendering;
 using SharpDX.Direct3D;
-using SharpDX.Direct3D11;
+using CodeWalker.Rendering.Direct3D12;
 using Xunit;
-using Buffer = SharpDX.Direct3D11.Buffer;
-using MapFlags = SharpDX.Direct3D11.MapFlags;
+using Buffer = CodeWalker.Rendering.Direct3D12.Buffer;
+using MapFlags = CodeWalker.Rendering.Direct3D12.MapFlags;
 
 namespace CodeWalker.WinForms.Tests;
 
@@ -62,15 +62,15 @@ public class GpuBufferTests
     public void HairStencilBufferRetainsFloatDepthSampling(int samples)
     {
         using var device = new Device(DriverType.Warp, DeviceCreationFlags.None);
-        var buffers = new GpuMultiTexture(device, 8, 8, 4, SharpDX.DXGI.Format.R8G8B8A8_UNorm,
-            true, SharpDX.DXGI.Format.D32_Float_S8X24_UInt, samples);
+        var buffers = new GpuMultiTexture(device, 8, 8, 4, CodeWalker.Rendering.Direct3D12.Format.R8G8B8A8_UNorm,
+            true, CodeWalker.Rendering.Direct3D12.Format.D32_Float_S8X24_UInt, samples);
         try
         {
             buffers.SetRenderTargets(device.ImmediateContext);
             buffers.Clear(device.ImmediateContext, new SharpDX.Color4(0));
             device.ImmediateContext.ClearDepthStencilView(buffers.DSV, DepthStencilClearFlags.Stencil, 0, 0);
-            Assert.Equal(SharpDX.DXGI.Format.R32_Float_X8X24_Typeless, buffers.DepthSRV!.Description.Format);
-            Assert.Equal(SharpDX.DXGI.Format.D32_Float_S8X24_UInt, buffers.DSV!.Description.Format);
+            Assert.Equal(CodeWalker.Rendering.Direct3D12.Format.R32_Float_X8X24_Typeless, buffers.DepthSRV!.Description.Format);
+            Assert.Equal(CodeWalker.Rendering.Direct3D12.Format.D32_Float_S8X24_UInt, buffers.DSV!.Description.Format);
         }
         finally { buffers.Dispose(); }
     }

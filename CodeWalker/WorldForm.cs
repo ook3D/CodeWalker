@@ -10,8 +10,8 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using SharpDX;
 using SharpDX.XInput;
-using Device = SharpDX.Direct3D11.Device;
-using DeviceContext = SharpDX.Direct3D11.DeviceContext;
+using Device = CodeWalker.Rendering.Direct3D12.Device;
+using DeviceContext = CodeWalker.Rendering.Direct3D12.DeviceContext;
 using CodeWalker.World;
 using CodeWalker.Project;
 using CodeWalker.Rendering;
@@ -2418,6 +2418,7 @@ namespace CodeWalker
         int toolsPanelResizeStartRight = 0;
 
         bool initedOk = false;
+        bool settingsLoaded = false;
 
 
         public WorldForm()
@@ -2610,6 +2611,7 @@ namespace CodeWalker
 
 
             LoadSettings();
+            settingsLoaded = true;
 
 
             formopen = true;
@@ -9599,7 +9601,10 @@ namespace CodeWalker
 
         private void WorldForm_FormClosed(object sender, FormClosedEventArgs e)
         {
-            SaveSettings();
+            if (settingsLoaded) //not when the 3D view or the game folder stopped the start: the controls hold no settings yet
+            {
+                SaveSettings();
+            }
         }
 
         private void WorldForm_MouseDown(object sender, MouseEventArgs e)
@@ -10807,7 +10812,7 @@ namespace CodeWalker
         {
             offeredUpscaleModes = modes;
             UpscalingComboBox.Items.Clear();
-            UpscalingComboBox.Items.AddRange(modes.Select(mode => mode.GetName()).ToArray());
+            UpscalingComboBox.Items.AddRange(modes.Length > 1 ? modes.Select(mode => mode.GetName()).ToArray() : ["Not available"]);
             UpscalingComboBox.Enabled = modes.Length > 1;
             UpscalingComboBox.SelectedIndex = Math.Max(Array.IndexOf(modes, selected), 0);
         }

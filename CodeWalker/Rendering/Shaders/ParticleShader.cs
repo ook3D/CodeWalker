@@ -3,9 +3,8 @@ using CodeWalker;
 using CodeWalker.GameFiles;
 using CodeWalker.World;
 using SharpDX;
-using SharpDX.Direct3D11;
-using SharpDX.DXGI;
-using Device = SharpDX.Direct3D11.Device;
+using CodeWalker.Rendering.Direct3D12;
+using Device = CodeWalker.Rendering.Direct3D12.Device;
 
 namespace CodeWalker.Rendering
 {

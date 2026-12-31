@@ -5,11 +5,10 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
-using SharpDX.DXGI;
-using Device = SharpDX.Direct3D11.Device;
-using Buffer = SharpDX.Direct3D11.Buffer;
-using MapFlags = SharpDX.Direct3D11.MapFlags;
-using SharpDX.Direct3D11;
+using CodeWalker.Rendering.Direct3D12;
+using Device = CodeWalker.Rendering.Direct3D12.Device;
+using Buffer = CodeWalker.Rendering.Direct3D12.Buffer;
+using MapFlags = CodeWalker.Rendering.Direct3D12.MapFlags;
 using SharpDX;
 using SharpDX.Direct3D;
 
@@ -141,7 +140,7 @@ namespace CodeWalker.Rendering
             //var ds = new DataStream(new DataPointer()
             Buffer = Buffer.Create<T>(device, BindFlags.ShaderResource, data, BufferSize, ResourceUsage.Default, CpuAccessFlags.None, ResourceOptionFlags.BufferStructured, StructSize);
             //Buffer = new Buffer(device, BufferSize, ResourceUsage.Default, BindFlags.ShaderResource, CpuAccessFlags.None, ResourceOptionFlags.BufferStructured, StructSize);
-            SRV = DXUtility.CreateShaderResourceView(device, Buffer, SharpDX.DXGI.Format.Unknown, SharpDX.Direct3D.ShaderResourceViewDimension.Buffer, 0, 0, StructCount, 0);
+            SRV = DXUtility.CreateShaderResourceView(device, Buffer, CodeWalker.Rendering.Direct3D12.Format.Unknown, SharpDX.Direct3D.ShaderResourceViewDimension.Buffer, 0, 0, StructCount, 0);
         }
         public void Dispose()
         {
@@ -177,7 +176,7 @@ namespace CodeWalker.Rendering
             BufferSize = StructCount * StructSize;
             //Buffer = Buffer.Create<T>(device, BindFlags.ShaderResource, null, BufferSize, ResourceUsage.Dynamic, CpuAccessFlags.Write, ResourceOptionFlags.BufferStructured, StructSize);
             Buffer = new Buffer(device, BufferSize, ResourceUsage.Dynamic, BindFlags.ShaderResource, CpuAccessFlags.Write, ResourceOptionFlags.BufferStructured, StructSize);
-            SRV = DXUtility.CreateShaderResourceView(device, Buffer, SharpDX.DXGI.Format.Unknown, SharpDX.Direct3D.ShaderResourceViewDimension.Buffer, 0, 0, StructCount, 0);
+            SRV = DXUtility.CreateShaderResourceView(device, Buffer, CodeWalker.Rendering.Direct3D12.Format.Unknown, SharpDX.Direct3D.ShaderResourceViewDimension.Buffer, 0, 0, StructCount, 0);
             Data = new List<T>(count);
             DataArray = new T[count];
         }
@@ -219,7 +218,7 @@ namespace CodeWalker.Rendering
             {
                 DataArray[i] = Data[i];
             }
-            var dataBox = context.MapSubresource(Buffer, 0, MapMode.WriteDiscard, MapFlags.None);
+            var dataBox = context.MapDiscard(Buffer!, CurrentCount * StructSize);
             try
             {
                 Utilities.Write(dataBox.DataPointer, DataArray, 0, CurrentCount);
@@ -233,7 +232,7 @@ namespace CodeWalker.Rendering
         {
             if (data.Length == 0) return;
 
-            var dataBox = context.MapSubresource(Buffer, 0, MapMode.WriteDiscard, MapFlags.None);
+            var dataBox = context.MapDiscard(Buffer!, data.Length * StructSize);
             try
             {
                 Utilities.Write(dataBox.DataPointer, data, 0, data.Length);
@@ -333,7 +332,7 @@ namespace CodeWalker.Rendering
             Format dtexf = GetDepthTexFormat(df);
             Format dsrvf = GetDepthSrvFormat(df);
 
-            Texture = DXUtility.CreateTexture2D(device, w, h, 1, 1, f, 1, 0, u, b, 0, shared ? (ResourceOptionFlags.Shared | ResourceOptionFlags.SharedNthandle) : ResourceOptionFlags.None);
+            Texture = DXUtility.CreateTexture2D(device, w, h, 1, 1, f, 1, 0, u, b, 0, ResourceOptionFlags.None);
             RTV = DXUtility.CreateRenderTargetView(device, Texture, f, rtvd, 0, 0, 0);
             SRV = DXUtility.CreateShaderResourceView(device, Texture, f, srvd, 1, 0, 0, 0);
             VramUsage += (wh * fs);

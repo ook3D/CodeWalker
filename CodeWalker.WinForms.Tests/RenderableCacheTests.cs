@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using CodeWalker.Rendering;
-using SharpDX.Direct3D11;
+using CodeWalker.Rendering.Direct3D12;
 using Xunit;
 
 namespace CodeWalker.WinForms.Tests;
@@ -69,6 +69,35 @@ public class RenderableCacheTests
         cache.Clear();
         Assert.True(retry.Disposed);
         Assert.Equal(0, cache.CacheUse);
+    }
+
+    [Fact]
+    public void LostDeviceStopsLoadingInsteadOfFailingEverything()
+    {
+        var cache = new RenderableCacheLookup<string, TestItem>(100, 10);
+        var first = cache.Get("first");
+        var second = cache.Get("second");
+        first.Error = new DeviceLostException(0, "gone");
+        cache.LoadProc(null!, 10);
+        Assert.False(first.IsLoaded);
+        Assert.False(second.IsLoaded);
+        Assert.Equal(1, cache.QueueLength);
+        cache.RenderThreadSync(null!);
+        Assert.True(first.Disposed);
+    }
+
+    [Fact]
+    public void NothingLoadsOnceTheDeviceIsDestroyed()
+    {
+        using var device = new Device(SharpDX.Direct3D.DriverType.Warp);
+        var cache = new RenderableCache();
+        cache.OnDeviceCreated(device);
+        cache.GetRenderableTexture(new CodeWalker.GameFiles.Texture());
+        Assert.Equal(1, cache.TotalQueueLength);
+        cache.OnDeviceDestroyed();
+        cache.GetRenderableTexture(new CodeWalker.GameFiles.Texture());
+        Assert.False(cache.ContentThreadProc());
+        Assert.Equal(1, cache.TotalQueueLength);
     }
 
     [Fact]
@@ -214,10 +243,15 @@ public class RenderableCacheTests
     public class TestItem : RenderableCacheItem<string>
     {
         public bool Fail;
+        public Exception? Error;
         public bool Disposed;
         public override void Init(string key) { Key = key; DataSize = 10; }
         public override void Load(Device device)
         {
+            if (Error != null)
+            {
+                throw Error;
+            }
             if (Fail) throw new InvalidOperationException("Simulated upload failure");
             IsLoaded = true;
         }

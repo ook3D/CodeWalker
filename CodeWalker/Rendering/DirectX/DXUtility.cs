@@ -1,14 +1,13 @@
-﻿using SharpDX.Direct3D11;
-using SharpDX.DXGI;
+﻿using CodeWalker.Rendering.Direct3D12;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using Device = SharpDX.Direct3D11.Device;
-using Buffer = SharpDX.Direct3D11.Buffer;
-using Resource = SharpDX.Direct3D11.Resource;
-using MapFlags = SharpDX.Direct3D11.MapFlags;
+using Device = CodeWalker.Rendering.Direct3D12.Device;
+using Buffer = CodeWalker.Rendering.Direct3D12.Buffer;
+using Resource = CodeWalker.Rendering.Direct3D12.Resource;
+using MapFlags = CodeWalker.Rendering.Direct3D12.MapFlags;
 using SharpDX.Mathematics.Interop;
 using SharpDX.Direct3D;
 
@@ -128,10 +127,6 @@ namespace CodeWalker.Rendering
                     srvd.TextureCube.MipLevels = mipLevels;
                     srvd.TextureCube.MostDetailedMip = mostDetailedMip;
                     break;
-                case ShaderResourceViewDimension.Texture3D:// D3D11_SRV_DIMENSION_TEXTURE3D:
-                    srvd.Texture3D.MipLevels = mipLevels;
-                    srvd.Texture3D.MostDetailedMip = mostDetailedMip;
-                    break;
                 case ShaderResourceViewDimension.Texture2DMultisampled:
                 case ShaderResourceViewDimension.Texture2DMultisampledArray:
                     //nothing to do here
@@ -151,26 +146,8 @@ namespace CodeWalker.Rendering
 
             switch(viewDimension) 
             {
-            case UnorderedAccessViewDimension.Texture1D:
-                uavd.Texture1D.MipSlice = mipSlice;
-                break;
-            case UnorderedAccessViewDimension.Texture1DArray:
-                uavd.Texture1DArray.MipSlice = mipSlice;
-                uavd.Texture1DArray.ArraySize = numElements;
-                uavd.Texture1DArray.FirstArraySlice = firstElement;
-                break;
             case UnorderedAccessViewDimension.Texture2D:
                 uavd.Texture2D.MipSlice = mipSlice;
-                break;
-            case UnorderedAccessViewDimension.Texture2DArray:
-                uavd.Texture2DArray.MipSlice = mipSlice;
-                uavd.Texture2DArray.ArraySize = numElements;
-                uavd.Texture2DArray.FirstArraySlice = firstElement;
-                break;
-            case UnorderedAccessViewDimension.Texture3D:
-                uavd.Texture3D.MipSlice = mipSlice;
-                uavd.Texture3D.WSize = numElements;
-                uavd.Texture3D.FirstWSlice = firstElement;
                 break;
             case UnorderedAccessViewDimension.Buffer:
                 uavd.Buffer.ElementCount = numElements;
@@ -194,12 +171,6 @@ namespace CodeWalker.Rendering
             rtvd.Dimension = viewDimension;
             switch(viewDimension) 
             {
-                case RenderTargetViewDimension.Buffer:// D3D11_RTV_DIMENSION_BUFFER:
-                    rtvd.Buffer.ElementOffset = mipSlice;
-                    rtvd.Buffer.ElementWidth = arraySize* ElementSize(format);// arraySize; //assume square buffer... is this the width?
-                    rtvd.Buffer.FirstElement = 0*ElementSize(format);//firstArraySlice;
-                    rtvd.Buffer.ElementCount = arraySize;//*arraySize*ElementSize(format); //does this represent the height??
-                    break;
                 case RenderTargetViewDimension.Texture2D:// D3D11_RTV_DIMENSION_TEXTURE2D:
                     rtvd.Texture2D.MipSlice = mipSlice;
                     break;
@@ -209,15 +180,6 @@ namespace CodeWalker.Rendering
                     rtvd.Texture2DArray.FirstArraySlice = firstArraySlice;
                     break;
                 case RenderTargetViewDimension.Texture2DMultisampled:// D3D11_RTV_DIMENSION_TEXTURE2DMS:
-                    break;
-                case RenderTargetViewDimension.Texture2DMultisampledArray:// D3D11_RTV_DIMENSION_TEXTURE2DMSARRAY:
-                    rtvd.Texture2DMSArray.ArraySize = arraySize;
-                    rtvd.Texture2DMSArray.FirstArraySlice = firstArraySlice;
-                    break;
-                case RenderTargetViewDimension.Texture3D:// D3D11_RTV_DIMENSION_TEXTURE3D:
-                    rtvd.Texture3D.MipSlice = mipSlice;
-                    rtvd.Texture3D.DepthSliceCount = arraySize;
-                    rtvd.Texture3D.FirstDepthSlice = firstArraySlice;
                     break;
             }
             rtv = new RenderTargetView(device, renderTarget, rtvd);

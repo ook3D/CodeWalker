@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using CodeWalker.Rendering;
 using CodeWalker.Rendering.Direct3D12;
 using SharpDX.Direct3D;
 using Xunit;
@@ -19,6 +20,7 @@ public sealed class Direct3D12Collection
     internal static void EnableDebugLayer()
     {
         Device.PrepareDebugLayer(true);
+        DXManager.PipelineCacheFolder = null; // the forms that tests open must not write to the user's
     }
 }
 

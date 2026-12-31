@@ -1,6 +1,6 @@
 using SharpDX.D3DCompiler;
 using SharpDX.Direct3D;
-using SharpDX.Direct3D11;
+using CodeWalker.Rendering.Direct3D12;
 using Xunit;
 
 namespace CodeWalker.WinForms.Tests;
@@ -24,9 +24,6 @@ public class EmbeddedShaderTests
             {
                 0 => new PixelShader(device, bytes),
                 1 => new VertexShader(device, bytes),
-                2 => new GeometryShader(device, bytes),
-                3 => new HullShader(device, bytes),
-                4 => new DomainShader(device, bytes),
                 5 => new ComputeShader(device, bytes),
                 _ => throw new InvalidOperationException("Unknown shader type: " + filename)
             };

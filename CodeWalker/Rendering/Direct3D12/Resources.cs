@@ -28,7 +28,7 @@ namespace CodeWalker.Rendering.Direct3D12
 
         public override void Destroy()
         {
-            Native?.Dispose();
+            Device.FreeLater(Native);
             Native = null;
         }
     }
@@ -56,6 +56,9 @@ namespace CodeWalker.Rendering.Direct3D12
         public ulong Address;
         public BufferRange Range;
 
+        /// <summary>How much of the buffer has memory. Less than its size after a discard that asked for less.</summary>
+        public int Filled;
+
         /// <summary>Descriptors that have to follow when the contents move.</summary>
         private readonly List<ShaderResourceViewCore> views = [];
 
@@ -74,6 +77,7 @@ namespace CodeWalker.Rendering.Direct3D12
         public BufferCore(Device device, in BufferDescription description, void* data) : base(device)
         {
             Size = description.SizeInBytes;
+            Filled = Size;
             Stride = description.StructureByteStride;
             Kind = GetKind(description);
             var structured = (description.OptionFlags & ResourceOptionFlags.BufferStructured) != 0;
@@ -182,12 +186,13 @@ namespace CodeWalker.Rendering.Direct3D12
         }
 
         /// <summary>Moves the contents to new memory. Draws recorded so far keep reading the old range.</summary>
-        public void Rename()
+        public void Rename(int size)
         {
             var heap = Kind == BufferKind.Dynamic ? Device.DynamicBuffers : Device.StaticBuffers;
             var old = Range;
-            Range = heap.Allocate(Size, Alignment);
+            Range = heap.Allocate(size, Alignment);
             Address = Range.Address;
+            Filled = size;
             Device.RetireRange(heap, old);
             lock (views)
             {

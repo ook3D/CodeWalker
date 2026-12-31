@@ -1,7 +1,6 @@
 ﻿using CodeWalker.GameFiles;
 using SharpDX;
-using SharpDX.Direct3D11;
-using SharpDX.DXGI;
+using CodeWalker.Rendering.Direct3D12;
 using System;
 using System.Collections.Generic;
 using System.Linq;

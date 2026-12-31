@@ -946,7 +946,7 @@ namespace CodeWalker.Rendering.Direct3D12
                 States.Require(to, D12.ResourceStates.CopyDest);
             }
             States.Flush();
-            commands.CopyBufferRegion(to.Native!, 0, source, (ulong)offset, (ulong)from.Size);
+            commands.CopyBufferRegion(to.Native!, 0, source, (ulong)offset, (ulong)from.Filled);
             to.WrittenIn = Device.CurrentFence;
         }
 
@@ -995,8 +995,7 @@ namespace CodeWalker.Rendering.Direct3D12
                 {
                     return new DataBox((IntPtr)buffer.Shadow, buffer.Size, buffer.Size);
                 }
-                Rename(buffer);
-                return new DataBox((IntPtr)(buffer.Range.Block.Data + buffer.Range.Offset), buffer.Size, buffer.Size);
+                return Discard(buffer, buffer.Size);
             }
             switch (resource.Core)
             {
@@ -1020,6 +1019,28 @@ namespace CodeWalker.Rendering.Direct3D12
             return box;
         }
 
+        /// <summary>
+        /// Maps a dynamic structured buffer for writing its first bytes only; the rest reads as zeros until the next map.
+        /// Every discard takes new memory, so a large buffer that is mostly empty should say how much it needs.
+        /// </summary>
+        public DataBox MapDiscard(Buffer resource, int sizeInBytes)
+        {
+            ObjectDisposedException.ThrowIf(resource.IsDisposed, resource);
+            if (resource.Core is not BufferCore { Kind: BufferKind.Dynamic, Stride: > 0 } buffer)
+            {
+                throw new ArgumentException("Only dynamic structured buffers can be mapped in part.");
+            }
+            ArgumentOutOfRangeException.ThrowIfLessThan(sizeInBytes, buffer.Stride);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(sizeInBytes, buffer.Size);
+            return Discard(buffer, sizeInBytes);
+        }
+
+        private DataBox Discard(BufferCore buffer, int size)
+        {
+            Rename(buffer, size);
+            return new DataBox((IntPtr)(buffer.Range.Block.Data + buffer.Range.Offset), size, size);
+        }
+
         public void UnmapSubresource(Resource? resource, int subresource)
         {
             if (resource?.Core is BufferCore { Kind: BufferKind.Constant } buffer)
@@ -1037,9 +1058,9 @@ namespace CodeWalker.Rendering.Direct3D12
             Device.WaitFor(submission);
         }
 
-        private void Rename(BufferCore buffer)
+        private void Rename(BufferCore buffer, int size)
         {
-            buffer.Rename();
+            buffer.Rename(size);
             if (buffer.Bindings > 0)
             {
                 Changed |= Changes.Vertices | Changes.Indices;
@@ -1089,8 +1110,18 @@ namespace CodeWalker.Rendering.Direct3D12
                         ConstantsWritten(buffer);
                         break;
                     case BufferKind.Static:
-                        Rename(buffer);
+                        Rename(buffer, buffer.Size);
                         Device.QueueUpload(buffer, (void*)source.DataPointer);
+                        break;
+                    case BufferKind.Unordered:
+                        //in order with the shaders that write it, so not through the uploads, which run ahead of the frame
+                        var bytes = Device.Staging.Allocate(buffer.Size);
+                        NativeMemory.Copy((void*)source.DataPointer, bytes.Data, (nuint)buffer.Size);
+                        Use(buffer);
+                        States.Require(buffer, D12.ResourceStates.CopyDest);
+                        States.Flush();
+                        commands.CopyBufferRegion(buffer.Native!, 0, bytes.Page.Resource, (ulong)bytes.Offset, (ulong)buffer.Size);
+                        Device.Staging.Recorded(bytes, Device.CurrentFence);
                         break;
                     default:
                         throw new NotSupportedException($"A {buffer.Kind} buffer cannot be updated.");

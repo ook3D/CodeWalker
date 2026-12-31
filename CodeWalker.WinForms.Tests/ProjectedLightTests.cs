@@ -6,11 +6,10 @@ using CodeWalker.Rendering;
 using SharpDX;
 using SharpDX.D3DCompiler;
 using SharpDX.Direct3D;
-using SharpDX.Direct3D11;
-using SharpDX.DXGI;
+using CodeWalker.Rendering.Direct3D12;
 using Xunit;
-using Buffer = SharpDX.Direct3D11.Buffer;
-using Device = SharpDX.Direct3D11.Device;
+using Buffer = CodeWalker.Rendering.Direct3D12.Buffer;
+using Device = CodeWalker.Rendering.Direct3D12.Device;
 
 namespace CodeWalker.WinForms.Tests;
 
@@ -68,7 +67,7 @@ public class ProjectedLightTests
         context.ComputeShader.SetUnorderedAccessView(0, uav);
         context.Dispatch(1, 1, 1);
         context.CopyResource(result, staging);
-        context.MapSubresource(staging, MapMode.Read, SharpDX.Direct3D11.MapFlags.None, out DataStream readback);
+        context.MapSubresource(staging, MapMode.Read, CodeWalker.Rendering.Direct3D12.MapFlags.None, out DataStream readback);
         var colour = readback.Read<Vector4>();
         readback.Dispose();
         context.UnmapSubresource(staging, 0);

@@ -4,12 +4,11 @@ using System.Xml;
 using SharpDX;
 using SharpDX.D3DCompiler;
 using SharpDX.Direct3D;
-using SharpDX.Direct3D11;
-using SharpDX.DXGI;
+using CodeWalker.Rendering.Direct3D12;
 using Xunit;
-using Buffer = SharpDX.Direct3D11.Buffer;
-using Device = SharpDX.Direct3D11.Device;
-using MapFlags = SharpDX.Direct3D11.MapFlags;
+using Buffer = CodeWalker.Rendering.Direct3D12.Buffer;
+using Device = CodeWalker.Rendering.Direct3D12.Device;
+using MapFlags = CodeWalker.Rendering.Direct3D12.MapFlags;
 
 namespace CodeWalker.WinForms.Tests;
 

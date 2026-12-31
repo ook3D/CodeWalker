@@ -3,15 +3,14 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using Device = SharpDX.Direct3D11.Device;
-using Buffer = SharpDX.Direct3D11.Buffer;
-using MapFlags = SharpDX.Direct3D11.MapFlags;
-using SharpDX.Direct3D11;
+using Device = CodeWalker.Rendering.Direct3D12.Device;
+using Buffer = CodeWalker.Rendering.Direct3D12.Buffer;
+using MapFlags = CodeWalker.Rendering.Direct3D12.MapFlags;
+using CodeWalker.Rendering.Direct3D12;
 using System.IO;
 using CodeWalker.GameFiles;
 using CodeWalker.World;
 using SharpDX;
-using SharpDX.DXGI;
 using SharpDX.Mathematics.Interop;
 
 namespace CodeWalker.Rendering

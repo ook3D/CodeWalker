@@ -1,10 +1,10 @@
 using CodeWalker.World;
 using SharpDX;
-using SharpDX.Direct3D11;
+using CodeWalker.Rendering.Direct3D12;
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
-using Device = SharpDX.Direct3D11.Device;
+using Device = CodeWalker.Rendering.Direct3D12.Device;
 
 namespace CodeWalker.Rendering
 {

@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using CodeWalker.Rendering.Direct3D12;
 using SharpDX.Mathematics.Interop;
 using Xunit;
@@ -138,6 +139,31 @@ public sealed class StateTrackingTests : LayerTest
             var version = Context.States.Version;
             Context.Dispatch(1, 1, 1);
             Assert.Equal(version + 1, Context.States.Version);
+        }
+    }
+
+    [Fact]
+    public void UpdatesOfABufferThatShadersWriteKeepTheirPlaceBetweenDispatches()
+    {
+        using var shader = new ComputeShader(Device, SceneShaders.Compile("RWStructuredBuffer<uint> b : register(u0); [numthreads(1,1,1)] void main() { b[0]++; }", "cs_5_0"));
+        using var buffer = new Buffer(Device, 4, ResourceUsage.Default, BindFlags.UnorderedAccess, CpuAccessFlags.None, ResourceOptionFlags.BufferStructured, 4);
+        using var view = new UnorderedAccessView(Device, buffer);
+        var copies = new Buffer[2];
+        Context.ComputeShader.Set(shader);
+        Context.ComputeShader.SetUnorderedAccessView(0, view);
+        for (var i = 0; i < 2; i++)
+        {
+            Context.UpdateSubresource(new uint[] { (uint)(10 * (i + 1)) }, buffer);
+            Context.Dispatch(1, 1, 1);
+            Context.Dispatch(1, 1, 1);
+            copies[i] = new Buffer(Device, new BufferDescription(4, ResourceUsage.Staging, BindFlags.None, CpuAccessFlags.Read, ResourceOptionFlags.None, 0));
+            Context.CopyResource(buffer, copies[i]);
+        }
+        for (var i = 0; i < 2; i++)
+        {
+            using var copy = copies[i];
+            Assert.Equal(10 * (i + 1) + 2, Marshal.ReadInt32(Context.MapSubresource(copy, 0, MapMode.Read, MapFlags.None).DataPointer));
+            Context.UnmapSubresource(copy, 0);
         }
     }
 

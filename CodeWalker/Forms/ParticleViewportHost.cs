@@ -3,7 +3,7 @@ using CodeWalker.Properties;
 using CodeWalker.Rendering;
 using CodeWalker.World;
 using SharpDX;
-using SharpDX.Direct3D11;
+using CodeWalker.Rendering.Direct3D12;
 using System;
 using System.Diagnostics;
 using System.Threading;

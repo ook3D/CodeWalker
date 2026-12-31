@@ -5,7 +5,7 @@ using System.Text;
 using System.Threading.Tasks;
 using CodeWalker.GameFiles;
 using CodeWalker.World;
-using SharpDX.Direct3D11;
+using CodeWalker.Rendering.Direct3D12;
 using SharpDX;
 using System.IO;
 
@@ -67,7 +67,7 @@ namespace CodeWalker.Rendering
         public override bool SetInputLayout(DeviceContext context, VertexType type)
         {
             context.InputAssembler.InputLayout = null;
-            context.InputAssembler.SetIndexBuffer(null, SharpDX.DXGI.Format.Unknown, 0);
+            context.InputAssembler.SetIndexBuffer(null, CodeWalker.Rendering.Direct3D12.Format.Unknown, 0);
             return true;
         }
         public override void SetSceneVars(DeviceContext context, Camera camera, Shadowmap? shadowmap, ShaderGlobalLights? lights)

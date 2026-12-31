@@ -162,7 +162,7 @@ namespace CodeWalker.Rendering.Direct3D12
                     resource = buffer.CopySource(out var offset);
                     native.Format = Vortice.DXGI.Format.Unknown;
                     native.Buffer.FirstElement = (ulong)(offset / buffer.Stride + description.Buffer.FirstElement);
-                    native.Buffer.NumElements = (uint)description.Buffer.ElementCount;
+                    native.Buffer.NumElements = (uint)Math.Clamp(buffer.Filled / buffer.Stride - description.Buffer.FirstElement, 1, description.Buffer.ElementCount);
                     native.Buffer.StructureByteStride = (uint)buffer.Stride;
                     break;
                 case ShaderResourceViewDimension.Texture2D:

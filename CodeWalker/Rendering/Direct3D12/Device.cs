@@ -68,6 +68,10 @@ namespace CodeWalker.Rendering.Direct3D12
         private readonly Queue<(ulong Fence, IDisposable Object)> retiredNative = new();
         private readonly Queue<(ulong Fence, BufferHeap Heap, BufferRange Range)> retiredRanges = new();
 
+        private readonly Lock freeLock = new();
+        private List<IDisposable> toFree = [];
+        private Task? freeing;
+
         private readonly Lock uploadLock = new();
         private List<Upload> uploads = [];
         private List<Upload> uploadsSpare = [];
@@ -362,6 +366,55 @@ namespace CodeWalker.Rendering.Direct3D12
         internal void RetireRange(BufferHeap heap, in BufferRange range)
         {
             retiredRanges.Enqueue((CurrentFence, heap, range));
+        }
+
+        /// <summary>
+        /// Gives memory back on another thread. The driver takes a while for that, and fast camera movement replaces many
+        /// textures in every frame. Only for what the GPU has finished with.
+        /// </summary>
+        internal void FreeLater(IDisposable? item)
+        {
+            if (item == null)
+            {
+                return;
+            }
+            lock (freeLock)
+            {
+                toFree.Add(item);
+                freeing ??= Task.Run(FreeMemory);
+            }
+        }
+
+        private void FreeMemory()
+        {
+            while (true)
+            {
+                List<IDisposable> batch;
+                lock (freeLock)
+                {
+                    if (toFree.Count == 0)
+                    {
+                        freeing = null;
+                        return;
+                    }
+                    batch = toFree;
+                    toFree = [];
+                }
+                foreach (var item in batch)
+                {
+                    item.Dispose();
+                }
+            }
+        }
+
+        private void WaitForFreeMemory()
+        {
+            Task? running;
+            lock (freeLock)
+            {
+                running = freeing;
+            }
+            running?.Wait();
         }
 
         /// <summary>Tags what was released with the submission that is about to be made, and destroys what the GPU has finished with.</summary>
@@ -814,6 +867,7 @@ namespace CodeWalker.Rendering.Direct3D12
             Pipelines.Release();
             GraphicsRoot.Dispose();
             ComputeRoot.Dispose();
+            WaitForFreeMemory();
             fence.Dispose();
             Queue.Dispose();
             fenceEvent.Dispose();

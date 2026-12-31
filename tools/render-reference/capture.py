@@ -135,6 +135,9 @@ def main():
                     for leftover in ("screen.png", "run.json"):  # nothing rejected may pass for a reference
                         (folder / leftover).unlink(missing_ok=True)
                     print(f"{scene['name']} run{number} attempt {attempt + 1} rejected: {problem[:2000]}", flush=True)
+                    if problem.startswith("Unhandled in the app"):  # a fault, not a disturbance: trying again would hide it
+                        failed.append(f"{scene['name']} run{number}")
+                        break
                 else:
                     failed.append(f"{scene['name']} run{number}")
                     break

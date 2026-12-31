@@ -5,10 +5,9 @@ using CodeWalker.Rendering;
 using CodeWalker.World;
 using SharpDX;
 using SharpDX.Direct3D;
-using SharpDX.Direct3D11;
-using SharpDX.DXGI;
+using CodeWalker.Rendering.Direct3D12;
 using Xunit;
-using Device = SharpDX.Direct3D11.Device;
+using Device = CodeWalker.Rendering.Direct3D12.Device;
 using Point = SharpDX.Point;
 
 namespace CodeWalker.WinForms.Tests;
@@ -208,7 +207,7 @@ public class UpscalingTests
         description.CpuAccessFlags = CpuAccessFlags.Read;
         using var staging = new Texture2D(device, description);
         device.ImmediateContext.CopyResource(texture, staging);
-        var box = device.ImmediateContext.MapSubresource(staging, 0, MapMode.Read, SharpDX.Direct3D11.MapFlags.None);
+        var box = device.ImmediateContext.MapSubresource(staging, 0, MapMode.Read, CodeWalker.Rendering.Direct3D12.MapFlags.None);
         var bytes = new byte[8];
         System.Runtime.InteropServices.Marshal.Copy(box.DataPointer + (point.Y * box.RowPitch) + (point.X * 8), bytes, 0, 8);
         device.ImmediateContext.UnmapSubresource(staging, 0);

@@ -1,5 +1,5 @@
 using SharpDX.Direct3D;
-using SharpDX.Direct3D11;
+using CodeWalker.Rendering.Direct3D12;
 using Xunit;
 
 namespace CodeWalker.WinForms.Tests;

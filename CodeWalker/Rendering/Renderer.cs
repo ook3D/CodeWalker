@@ -2,7 +2,7 @@
 using CodeWalker.Properties;
 using CodeWalker.World;
 using SharpDX;
-using SharpDX.Direct3D11;
+using CodeWalker.Rendering.Direct3D12;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -280,6 +280,10 @@ namespace CodeWalker.Rendering
 
         public void BuffersResized(int width, int height)
         {
+            if (shaderManager == null)
+            {
+                return; //DeviceCreated will use the size at that time
+            }
             lock (rendersyncroot)
             {
                 camera.OnWindowResize(width, height);

@@ -26,6 +26,7 @@ internal static class StartupHook
             return;
         }
         Environment.SetEnvironmentVariable("DOTNET_STARTUP_HOOKS", null); //not for child processes
+        RenderReference.Harness.CatchErrors();
         new Thread(() => RenderReference.Harness.Run(scene)) { IsBackground = true }.Start();
     }
 }
@@ -128,9 +129,19 @@ namespace RenderReference
             }
         }
 
+        //An error in the app ends the run as failed. Without this, Windows Forms leaves a dialog on the user's screen.
+        //The handler belongs to the thread that adds it: here the main thread, which runs the app's windows.
+        public static void CatchErrors()
+        {
+            output = Environment.GetEnvironmentVariable("CW_FRAME_BENCH");
+            Application.ThreadException += (_, e) => Fail("Unhandled in the app: " + e.Exception);
+            AppDomain.CurrentDomain.UnhandledException += (_, e) => Fail("Unhandled in the app: " + e.ExceptionObject);
+        }
+
         private static void Fail(string message)
         {
-            File.AppendAllText(Path.Combine(output ?? ".", "harness-error.txt"), message + Environment.NewLine);
+            Directory.CreateDirectory(output);
+            File.AppendAllText(Path.Combine(output, "harness-error.txt"), message + Environment.NewLine);
             Environment.Exit(2);
         }
 

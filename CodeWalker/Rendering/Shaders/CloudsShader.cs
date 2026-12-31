@@ -5,7 +5,7 @@ using System.Text;
 using System.Threading.Tasks;
 using CodeWalker.GameFiles;
 using CodeWalker.World;
-using SharpDX.Direct3D11;
+using CodeWalker.Rendering.Direct3D12;
 using System.IO;
 using SharpDX;
 

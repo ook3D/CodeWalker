@@ -3,7 +3,7 @@ using CodeWalker.Properties;
 using CodeWalker.Rendering;
 using CodeWalker.World;
 using SharpDX;
-using SharpDX.Direct3D11;
+using CodeWalker.Rendering.Direct3D12;
 using SharpDX.XInput;
 using System;
 using System.Collections.Generic;
@@ -475,7 +475,8 @@ namespace CodeWalker
             {
                 if (InvokeRequired)
                 {
-                    Invoke(new Action(() => { LogError(text); }));
+                    // Rendering and loading can log while holding locks needed by the UI thread.
+                    BeginInvoke(new Action(() => { LogError(text); }));
                 }
                 else
                 {

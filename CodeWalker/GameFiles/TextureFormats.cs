@@ -4,7 +4,7 @@ using System.ComponentModel;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using SharpDX.DXGI;
+using CodeWalker.Rendering.Direct3D12;
 
 namespace CodeWalker.GameFiles
 {
@@ -99,35 +99,8 @@ namespace CodeWalker.GameFiles
 
                 case Format.R8G8_B8G8_UNorm:
                 case Format.G8R8_G8B8_UNorm:
-                case Format.YUY2:
                     rowPitch = ((width + 1) >> 1) * 4;
                     slicePitch = rowPitch * height;
-                    break;
-
-                case Format.Y210:
-                case Format.Y216:
-                    rowPitch = ((width + 1) >> 1) * 8;
-                    slicePitch = rowPitch * height;
-                    break;
-
-                case Format.NV12:
-                case Format.Opaque420:
-                    rowPitch = ((width + 1) >> 1) * 2;
-                    slicePitch = rowPitch * (height + ((height + 1) >> 1));
-                    break;
-
-                case Format.P010:
-                case Format.P016:
-                    //case Format.XBOX_DXGI_FORMAT_D16_UNORM_S8_UINT:
-                    //case Format.XBOX_DXGI_FORMAT_R16_UNORM_X8_TYPELESS:
-                    //case Format.XBOX_DXGI_FORMAT_X16_TYPELESS_G8_UINT:
-                    rowPitch = ((width + 1) >> 1) * 4;
-                    slicePitch = rowPitch * (height + ((height + 1) >> 1));
-                    break;
-
-                case Format.NV11:
-                    rowPitch = ((width + 3) >> 2) * 4;
-                    slicePitch = rowPitch * height * 2;
                     break;
 
                 //case Format.WIN10_DXGI_FORMAT_P208:

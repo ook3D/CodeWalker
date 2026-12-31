@@ -3,15 +3,14 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using Device = SharpDX.Direct3D11.Device;
-using Buffer = SharpDX.Direct3D11.Buffer;
-using MapFlags = SharpDX.Direct3D11.MapFlags;
-using SharpDX.Direct3D11;
+using Device = CodeWalker.Rendering.Direct3D12.Device;
+using Buffer = CodeWalker.Rendering.Direct3D12.Buffer;
+using MapFlags = CodeWalker.Rendering.Direct3D12.MapFlags;
+using CodeWalker.Rendering.Direct3D12;
 using System.IO;
 using CodeWalker.GameFiles;
 using CodeWalker.World;
 using SharpDX;
-using SharpDX.DXGI;
 using SharpDX.Mathematics.Interop;
 
 namespace CodeWalker.Rendering
@@ -167,6 +166,8 @@ namespace CodeWalker.Rendering
         long WindowSizeVramUsage = 0;
         int Width = 0;
         int Height = 0;
+        int BloomWidth => Math.Max(Width / 8, 1); //a window can be only a few pixels wide or high
+        int BloomHeight => Math.Max(Height / 8, 1);
         ViewportF Viewport;
         bool Multisampled = false;
         public bool EnableBloom = true;
@@ -387,8 +388,8 @@ namespace CodeWalker.Rendering
             LumBlendResult = new GpuBuffer<float>(device, 1, 1);
             WindowSizeVramUsage += sizeof(float); //because 4 bytes matter
 
-            int tw = uw / 8;
-            int th = uh / 8;
+            int tw = BloomWidth;
+            int th = BloomHeight;
             rc = tw * th;
             f = Format.R8G8B8A8_UNorm;
 
@@ -507,7 +508,7 @@ namespace CodeWalker.Rendering
             // average read back as avgLum, store lum[0] = avgLum / invPixelCount into the 1-float buffer.
             float inv = CS_FULL_PIXEL_REDUCTION ? (1.0f / (Width * Height)) : (1.0f / (81 * 81));
             float val = avgLum / inv;
-            try { context.UpdateSubresource(new float[] { val }, LumBlendResult.Buffer); } catch { }
+            context.UpdateSubresource(new float[] { val }, LumBlendResult.Buffer);
         }
 
         private void ProcessLuminance(DeviceContext context)
@@ -586,7 +587,7 @@ namespace CodeWalker.Rendering
                 // Bright pass and horizontal blur
 
                 //GetSampleWeights(cbFilter.avSampleWeights, 3.0f, 1.25f);
-                FilterBPHCSVars.Vars.outputwidth = (uint)(Width / 8);
+                FilterBPHCSVars.Vars.outputwidth = (uint)BloomWidth;
                 if (CS_FULL_PIXEL_REDUCTION)
                 {
                     FilterBPHCSVars.Vars.finverse = 1.0f / (Width * Height);
@@ -600,22 +601,22 @@ namespace CodeWalker.Rendering
                 FilterBPHCSVars.Update(context);
 
                 int x = (int)(Math.Ceiling((float)FilterBPHCSVars.Vars.outputwidth / (128 - 7 * 2)));
-                int y = (Height / 8);
+                int y = BloomHeight;
                 Compute(context, BloomFilterBPHCS, FilterBPHCSVars.Buffer, Bloom1.UAV, x, y, 1, srv, LumBlendResult.SRV);
 
                 // Vertical blur
-                FilterVCSVars.Vars.outputsize0 = (int)(Width / 8);
-                FilterVCSVars.Vars.outputsize1 = (int)(Height / 8);
-                FilterVCSVars.Vars.inputsize0 = (int)(Width / 8);
-                FilterVCSVars.Vars.inputsize1 = (int)(Height / 8);
+                FilterVCSVars.Vars.outputsize0 = BloomWidth;
+                FilterVCSVars.Vars.outputsize1 = BloomHeight;
+                FilterVCSVars.Vars.inputsize0 = BloomWidth;
+                FilterVCSVars.Vars.inputsize1 = BloomHeight;
                 FilterVCSVars.Update(context);
-                x = Width / 8;
+                x = BloomWidth;
                 y = (int)(Math.Ceiling((float)FilterVCSVars.Vars.outputsize1 / (128 - 7 * 2)));
 
                 Compute(context, BloomFilterVCS, FilterVCSVars.Buffer, Bloom0.UAV, x, y, 1, Bloom1.SRV, LumBlendResult.SRV);
             }
 
-            CopyPixels(context, Width / 8, Height / 8, Bloom0.SRV, Bloom.RTV);
+            CopyPixels(context, BloomWidth, BloomHeight, Bloom0.SRV, Bloom.RTV);
 
         }
         private void FinalPass(DeviceContext context)

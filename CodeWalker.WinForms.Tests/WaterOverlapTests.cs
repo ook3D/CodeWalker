@@ -3,10 +3,9 @@ using CodeWalker.Rendering;
 using SharpDX;
 using SharpDX.D3DCompiler;
 using SharpDX.Direct3D;
-using SharpDX.Direct3D11;
-using SharpDX.DXGI;
+using CodeWalker.Rendering.Direct3D12;
 using Xunit;
-using Device = SharpDX.Direct3D11.Device;
+using Device = CodeWalker.Rendering.Direct3D12.Device;
 
 namespace CodeWalker.WinForms.Tests;
 
@@ -35,7 +34,7 @@ public class WaterOverlapTests
             """, "main", "ps_4_0");
         using var vs = new VertexShader(device, vertexCode);
         using var ps = new PixelShader(device, pixelCode);
-        using var constants = new SharpDX.Direct3D11.Buffer(device, 16, ResourceUsage.Default,
+        using var constants = new CodeWalker.Rendering.Direct3D12.Buffer(device, 16, ResourceUsage.Default,
             BindFlags.ConstantBuffer, CpuAccessFlags.None, ResourceOptionFlags.None, 0);
         void Draw(int start)
         {
@@ -84,7 +83,7 @@ public class WaterOverlapTests
                 if (samples > 1) context.ResolveSubresource(target, 0, resolved, 0, Format.R8G8B8A8_UNorm);
                 else context.CopyResource(target, resolved);
                 context.CopyResource(resolved, staging);
-                var mapped = context.MapSubresource(staging, 0, MapMode.Read, SharpDX.Direct3D11.MapFlags.None);
+                var mapped = context.MapSubresource(staging, 0, MapMode.Read, CodeWalker.Rendering.Direct3D12.MapFlags.None);
                 var pixel = Utilities.Read<SharpDX.Color>(mapped.DataPointer);
                 context.UnmapSubresource(staging, 0);
                 bool hidden = sceneDepth > 0;

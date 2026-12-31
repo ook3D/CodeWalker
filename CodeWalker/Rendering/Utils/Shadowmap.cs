@@ -1,16 +1,15 @@
 ﻿using SharpDX;
 using SharpDX.Direct3D;
-using SharpDX.Direct3D11;
-using SharpDX.DXGI;
+using CodeWalker.Rendering.Direct3D12;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using Device = SharpDX.Direct3D11.Device;
-using Buffer = SharpDX.Direct3D11.Buffer;
-using Resource = SharpDX.Direct3D11.Resource;
-using MapFlags = SharpDX.Direct3D11.MapFlags;
+using Device = CodeWalker.Rendering.Direct3D12.Device;
+using Buffer = CodeWalker.Rendering.Direct3D12.Buffer;
+using Resource = CodeWalker.Rendering.Direct3D12.Resource;
+using MapFlags = CodeWalker.Rendering.Direct3D12.MapFlags;
 using CodeWalker.World;
 using CodeWalker.Properties;
 
@@ -69,7 +68,17 @@ namespace CodeWalker.Rendering
             ShadowVars = new GpuVarsBuffer<ShadowmapVars>(device);
 
 
-            DepthTexture = DXUtility.CreateTexture2D(device, TextureSize* CascadeCount, TextureSize, 1, 1, Format.R32_Typeless, 1, 0, ResourceUsage.Default, BindFlags.DepthStencil | BindFlags.ShaderResource, 0, 0);
+            DepthTexture = new Texture2D(device, new Texture2DDescription
+            {
+                Width = TextureSize * CascadeCount,
+                Height = TextureSize,
+                MipLevels = 1,
+                ArraySize = 1,
+                Format = Format.R32_Typeless,
+                SampleDescription = new SampleDescription(1, 0),
+                BindFlags = BindFlags.DepthStencil | BindFlags.ShaderResource,
+                OptimizedClearDepth = 1.0f,
+            });
             DepthTextureSS = DXUtility.CreateSamplerState(device, TextureAddressMode.Border, new Color4(0.0f), Comparison.Less, Filter.ComparisonMinMagLinearMipPoint, 0, 0.0f, 0.0f, 0.0f);
             DepthTextureSRV = DXUtility.CreateShaderResourceView(device, DepthTexture, Format.R32_Float, ShaderResourceViewDimension.Texture2D, 1, 0, 0, 0);
             DepthTextureDSV = DXUtility.CreateDepthStencilView(device, DepthTexture, Format.D32_Float, DepthStencilViewDimension.Texture2D);

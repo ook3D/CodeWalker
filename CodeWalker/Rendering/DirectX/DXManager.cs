@@ -4,14 +4,15 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using SharpDX.Direct3D11;
-using SharpDX.DXGI;
+using CodeWalker.Rendering.Direct3D12;
 using Color = SharpDX.Color;
-using Device = SharpDX.Direct3D11.Device;
-using Buffer = SharpDX.Direct3D11.Buffer;
+using Device = CodeWalker.Rendering.Direct3D12.Device;
+using Buffer = CodeWalker.Rendering.Direct3D12.Buffer;
 using DriverType = SharpDX.Direct3D.DriverType;
+using System.IO;
 using System.Threading;
 using System.Windows.Forms;
+using CodeWalker.GameFiles;
 using SharpDX;
 using SharpDX.Direct3D;
 
@@ -85,6 +86,16 @@ namespace CodeWalker.Rendering
         private ViewportF Viewport;
         private bool autoStartLoop = false;
 
+        /// <summary>Where compiled pipelines are kept between runs. Null keeps them in memory only, for tests.</summary>
+        internal static string? PipelineCacheFolder { get; set; } =
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodeWalker", "PipelineCache");
+
+        private const int MaxFailedFrames = 10; //in a row, before giving up on the view
+        private int failed;
+
+        /// <summary>Set when the view has stopped for good, eg after the graphics device was lost.</summary>
+        public bool HasFailed => Volatile.Read(ref failed) != 0;
+
         public bool Init(DXForm form, bool autostart = true)
         {
             dxform = form;
@@ -92,81 +103,25 @@ namespace CodeWalker.Rendering
 
             try
             {
-                //SharpDX.Configuration.EnableObjectTracking = true;
+                Device.PipelineCacheFolder = PipelineCacheFolder;
 
-                SwapChainDescription scd = new SwapChainDescription()
-                {
-                    BufferCount = 2,
-                    Flags = SwapChainFlags.None,
-                    IsWindowed = true,
-                    ModeDescription = new ModeDescription(
-                        form.Form.ClientSize.Width,
-                        form.Form.ClientSize.Height,
-                        new Rational(0, 0),
-                        Format.R8G8B8A8_UNorm),
-                    OutputHandle = form.Form.Handle,
-                    SampleDescription = new SampleDescription(multisamplecount, multisamplequality),
-                    SwapEffect = SwapEffect.Discard,
-                    Usage = Usage.RenderTargetOutput
-                };
-
-                FeatureLevel[] levels = new FeatureLevel[] { FeatureLevel.Level_11_0, FeatureLevel.Level_10_1, FeatureLevel.Level_10_0 };
-
-                DeviceCreationFlags flags = DeviceCreationFlags.None;
-                //#if DEBUG
-                //    flags = DeviceCreationFlags.Debug;
-                //#endif
-                Device? dev = null;
-                SwapChain? sc = null;
-                Exception? exc = null;
-
-                bool success = false;
-                try
-                {
-                    Device.CreateWithSwapChain(DriverType.Hardware, flags, levels, scd, out dev, out sc);
-                    success = true;
-                }
-                catch(Exception ex) { exc = ex; }
-
-                if (!success)
-                {
-                    multisamplecount = 1;
-                    multisamplequality = 0;
-                    scd.SampleDescription = new SampleDescription(1, 0); //try no AA
-                    try
-                    {
-                        Device.CreateWithSwapChain(DriverType.Hardware, flags, levels, scd, out dev, out sc);
-                        success = true;
-                    }
-                    catch (Exception ex) { exc = ex; }
-                }
-
-                if (!success)
-                {
-                    var msg = "CodeWalker was unable to initialise the graphics device. Please ensure your system meets the minimum requirements and that your graphics drivers and DirectX are up to date.";
-                    if (exc != null)
-                    {
-                        msg += "\n\nException info: " + exc.ToString();
-                    }
-                    throw new Exception(msg);
-                }
-
-                device = dev ?? throw new InvalidOperationException("The graphics device was not created.");
-                swapchain = sc ?? throw new InvalidOperationException("The swap chain was not created.");
-
-
-                var factory = swapchain.GetParent<Factory>(); //ignore windows events...
-                factory.MakeWindowAssociation(form.Form.Handle, WindowAssociationFlags.IgnoreAll);
-
-
-
+                device = new Device(DriverType.Hardware, DeviceCreationFlags.None);
                 context = device.ImmediateContext;
 
-
-
-                CreateRenderBuffers();
-
-
+                try
+                {
+                    CreateSwapChain();
+                }
+                catch (Exception) when (multisamplecount > 1 && device.Lost == null)
+                {
+                    //try again without antialiasing
+                    ReleaseRenderBuffers();
+                    swapchain?.Dispose();
+                    swapchain = null;
+                    multisamplecount = 1;
+                    multisamplequality = 0;
+                    CreateSwapChain();
+                }
 
                 dxform.Form.Load += Dxform_Load;
                 dxform.Form.FormClosing += Dxform_FormClosing;
@@ -183,11 +138,109 @@ namespace CodeWalker.Rendering
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Unable to initialise DirectX11.\n" + ex.Message, "CodeWalker - Error!");
+                ReleaseRenderBuffers();
+                swapchain?.Dispose();
+                swapchain = null;
+                context = null;
+                device?.Dispose();
+                device = null;
+                MessageBox.Show(GetStartFailureText(ex), "CodeWalker - Error!");
                 return false;
             }
         }
 
+        internal static string GetStartFailureText(Exception ex)
+        {
+            return "The 3D view could not be started, because Direct3D 12 is not available.\n\n"
+                + "CodeWalker needs:\n"
+                + "- Windows 10 or 11\n"
+                + "- a graphics card that supports Direct3D 12 (feature level 11_0 or higher)\n"
+                + "- the current driver from the maker of the graphics card\n\n"
+                + "If your graphics card supports Direct3D 12, installing its current driver usually helps. "
+                + "A remote desktop or a virtual machine may not offer the graphics card to programs.\n\n"
+                + "Reason: " + ex.Message;
+        }
+
+        private void CreateSwapChain()
+        {
+            var form = dxform!.Form;
+            swapchain = new SwapChain(device!, form.Handle, form.ClientSize.Width, form.ClientSize.Height,
+                Format.R8G8B8A8_UNorm, new SampleDescription(multisamplecount, multisamplequality));
+            CreateRenderBuffers();
+        }
+
+        /// <summary>
+        /// Stops the view and says so in it, once. The window itself keeps working, so that work can still be saved.
+        /// May be called on any thread.
+        /// </summary>
+        private void Fail(Exception ex)
+        {
+            Running = false;
+            if (Interlocked.Exchange(ref failed, 1) != 0)
+            {
+                return;
+            }
+            var error = device?.Lost ?? ex; //later calls fail for reasons that only follow from the loss
+            LodDiag.Report("The 3D view has stopped: " + error);
+            var form = dxform!.Form;
+            try
+            {
+                form.BeginInvoke(() => ShowFailure(form, error));
+            }
+            catch (InvalidOperationException)
+            {
+                //the window has closed
+            }
+        }
+
+        internal static string GetFailureText(Exception ex)
+        {
+            return ex is DeviceLostException lost
+                ? "The 3D view has stopped, because the graphics card or its driver stopped working:\n" + lost.Reason + "\n\n"
+                    + "Save your work, then restart CodeWalker. If this happens again, install the current graphics driver.\n\n"
+                    + "Click here to copy the details."
+                : "The 3D view has stopped, because of an error:\n" + ex.Message + "\n\n"
+                    + "Save your work, then restart CodeWalker.\n\n"
+                    + "Click here to copy the details.";
+        }
+
+        private static void ShowFailure(Form form, Exception ex)
+        {
+            if (form.IsDisposed)
+            {
+                return;
+            }
+            var label = new Label
+            {
+                Name = "RenderFailureLabel",
+                Text = GetFailureText(ex),
+                AutoSize = true,
+                MaximumSize = new System.Drawing.Size(Math.Max(form.ClientSize.Width * 2 / 3, 200), 0),
+                Padding = new Padding(16),
+                BackColor = System.Drawing.Color.FromArgb(48, 48, 48),
+                ForeColor = System.Drawing.Color.White,
+                Cursor = Cursors.Hand,
+            };
+            label.Click += (_, _) =>
+            {
+                try
+                {
+                    Clipboard.SetText(ex.ToString());
+                }
+                catch (System.Runtime.InteropServices.ExternalException)
+                {
+                    //another program is using the clipboard
+                }
+            };
+            void Centre()
+            {
+                label.Location = new System.Drawing.Point(Math.Max((form.ClientSize.Width - label.Width) / 2, 0), Math.Max((form.ClientSize.Height - label.Height) / 2, 0));
+            }
+            form.Controls.Add(label);
+            label.BringToFront();
+            Centre();
+            form.ClientSizeChanged += (_, _) => Centre();
+        }
 
         private void Cleanup()
         {
@@ -204,19 +257,10 @@ namespace CodeWalker.Rendering
 
             if (context != null) context.ClearState();
 
-            linearOutputView?.Dispose();
-            linearOutputView = null;
-
             //dipose of all objects
-            if (depthview != null) depthview.Dispose();
-            if (depthbuffer != null) depthbuffer.Dispose();
-            if (targetview != null) targetview.Dispose();
-            if (backbuffer != null) backbuffer.Dispose();
+            ReleaseRenderBuffers();
             if (swapchain != null) swapchain.Dispose();
             if (context != null) context.Dispose();
-
-            //var objs = SharpDX.Diagnostics.ObjectTracker.FindActiveObjects();
-
             if (device != null) device.Dispose();
 
             GC.Collect();
@@ -228,19 +272,31 @@ namespace CodeWalker.Rendering
                 throw new InvalidOperationException("DirectX has not been initialized.");
         }
 
+        private void ReleaseRenderBuffers()
+        {
+            linearOutputView?.Dispose();
+            linearOutputView = null;
+            targetview?.Dispose();
+            targetview = null;
+            backbuffer?.Dispose();
+            backbuffer = null;
+            depthview?.Dispose();
+            depthview = null;
+            depthbuffer?.Dispose();
+            depthbuffer = null;
+        }
+
         private void CreateRenderBuffers()
         {
             EnsureInitialized();
-            linearOutputView?.Dispose();
-            linearOutputView = null;
-            if (targetview != null) targetview.Dispose();
-            if (backbuffer != null) backbuffer.Dispose();
-            if (depthview != null) depthview.Dispose();
-            if (depthbuffer != null) depthbuffer.Dispose();
+            ReleaseRenderBuffers();
 
-
-            backbuffer = Texture2D.FromSwapChain<Texture2D>(swapchain, 0);
-            targetview = new RenderTargetView(device, backbuffer);
+            backbuffer = swapchain.GetBackBuffer();
+            targetview = new RenderTargetView(device, backbuffer, new RenderTargetViewDescription
+            {
+                Format = Format.R8G8B8A8_UNorm,
+                Dimension = (multisamplecount > 1) ? RenderTargetViewDimension.Texture2DMultisampled : RenderTargetViewDimension.Texture2D,
+            });
 
             depthbuffer = new Texture2D(device, new Texture2DDescription()
             {
@@ -268,20 +324,27 @@ namespace CodeWalker.Rendering
         private void Resize()
         {
             EnsureInitialized();
-            if (Resizing) return;
+            if (Resizing || HasFailed)
+            {
+                return;
+            }
             int width = dxform.Form.ClientSize.Width;
             int height = dxform.Form.ClientSize.Height;
-            lock (syncroot)
+            try
             {
-                linearOutputView?.Dispose();
-                linearOutputView = null;
-                targetview?.Dispose();
-                backbuffer?.Dispose();
-                swapchain.ResizeBuffers(1, width, height, Format.Unknown, SwapChainFlags.AllowModeSwitch);
-                CreateRenderBuffers();
-            }
+                lock (syncroot)
+                {
+                    ReleaseRenderBuffers();
+                    swapchain.ResizeBuffers(width, height);
+                    CreateRenderBuffers();
+                }
 
-            dxform.BuffersResized(width, height);
+                dxform.BuffersResized(width, height);
+            }
+            catch (Exception ex)
+            {
+                Fail(ex);
+            }
         }
 
         private void Dxform_Load(object? sender, EventArgs e)
@@ -333,85 +396,76 @@ namespace CodeWalker.Rendering
         }
         private void StartRenderLoop()
         {
-            Running = true;
-            new Thread(new ThreadStart(RenderLoop)).Start();
+            Running = !HasFailed;
+            new Thread(new ThreadStart(RenderLoop)) { Name = "Render" }.Start();
         }
         private void RenderLoop()
         {
             EnsureInitialized();
+            int failedFrames = 0;
             while (Running)
             {
-                while (Resizing)
-                {
-                    swapchain.Present(1, PresentFlags.None); //just flip buffers when resizing; don't draw
-                }
-                while (dxform.Form.WindowState == FormWindowState.Minimized)
+                if (dxform.Form.WindowState == FormWindowState.Minimized)
                 {
                     Thread.Sleep(10); //don't hog CPU when minimised
                     if (dxform.Form.IsDisposed) return; //if closed while minimised
+                    continue;
                 }
                 //throttle FPS when the app isn't active - but only for top-level forms. A hosted viewport
                 //(TopLevel==false, e.g. embedded in a WPF window via WindowsFormsHost) never owns Form.ActiveForm,
                 //so this would otherwise sleep every frame and peg the preview at ~10 FPS.
-                if (dxform.Form.TopLevel && (Form.ActiveForm == null) && !FrameBenchmark.Enabled)
+                if (dxform.Form.TopLevel && (Form.ActiveForm == null) && !Resizing && !FrameBenchmark.Enabled)
                 {
                     Thread.Sleep(100); //reduce the FPS when the app isn't active (maybe this should be configurable?)
-                    if (context.IsDisposed) return; //if form closed while sleeping (eg from rightclick on taskbar)
                 }
 
                 Rendering = true;
-                if(!Monitor.TryEnter(syncroot, 50))
+                if (!Monitor.TryEnter(syncroot, 50))
                 {
+                    Rendering = false;
                     Thread.Sleep(10); //don't hog CPU when not able to render...
                     continue;
                 }
-                if (!Running)
-                {
-                    Monitor.Exit(syncroot);
-                    Rendering = false;
-                    return; //cleanup has started, so the device could be disposed at any time
-                }
-
-                bool ok = true;
                 try
                 {
+                    if (!Running || dxform.Form.IsDisposed)
+                    {
+                        return; //cleanup has started, so the device could be disposed at any time
+                    }
+                    if (Resizing)
+                    {
+                        swapchain.Present(1); //just flip buffers when resizing; don't draw
+                        continue;
+                    }
+
                     context.OutputMerger.SetRenderTargets(depthview, targetview);
                     context.Rasterizer.SetViewport(0, 0, dxform.Form.ClientSize.Width, dxform.Form.ClientSize.Height);
-                }
-                catch (Exception ex)
-                {
-                    MessageBox.Show("Error setting main render target!\n" + ex.ToString());
-                    ok = false;
-                }
-
-                if (ok)
-                {
-                    if (dxform.Form.IsDisposed)
-                    {
-                        Monitor.Exit(syncroot);
-                        Rendering = false;
-                        return; //the form was closed... stop!!
-                    }
 
                     dxform.RenderScene(context);
 
-                    try
-                    {
-                        swapchain.Present(0, PresentFlags.None); //no vsync
-                    }
-                    catch (Exception ex)
-                    {
-                        MessageBox.Show("Error presenting swap chain!\n" + ex.ToString());
-                    }
+                    swapchain.Present(0); //no vsync
                     if (FrameBenchmark.Enabled)
                     {
                         FrameBenchmark.EndFrame();
                     }
+                    failedFrames = 0;
                 }
-
-                Monitor.Exit(syncroot);
-                Rendering = false;
-
+                catch (Exception ex)
+                {
+                    //one bad frame, eg because the scene was edited while it was drawn, need not end the view
+                    failedFrames++;
+                    if (device.Lost != null || failedFrames >= MaxFailedFrames)
+                    {
+                        Fail(ex);
+                        return;
+                    }
+                    LodDiag.Report("A frame could not be drawn: " + ex);
+                }
+                finally
+                {
+                    Monitor.Exit(syncroot);
+                    Rendering = false;
+                }
             }
         }
 

@@ -142,6 +142,46 @@ public sealed class MemoryTests : LayerTest
     }
 
     [Fact]
+    public unsafe void DiscardingAPartTakesMemoryForThatPartOnly()
+    {
+        const int Count = 200000; // 3.2 MB, more than half a block: a full discard gets a resource of its own
+        using var scene = new TestScene(Device, "StructuredBuffer<float4> items : register(t0); float4 main() : SV_Target { return float4(items[0].x, items[1].x, items[2].x, items[100000].x); }");
+        using var large = new Buffer(Device, Count * 16, ResourceUsage.Dynamic, BindFlags.ShaderResource, CpuAccessFlags.Write, ResourceOptionFlags.BufferStructured, 16);
+        var description = new ShaderResourceViewDescription { Format = Format.Unknown, Dimension = SharpDX.Direct3D.ShaderResourceViewDimension.Buffer };
+        description.Buffer.ElementCount = Count;
+        using var view = new ShaderResourceView(Device, large, description);
+        Context.PixelShader.SetShaderResource(0, view);
+        void Fill(SharpDX.DataBox box, int count, float value)
+        {
+            Assert.Equal(count * 16, box.SlicePitch);
+            new Span<Vector4>((void*)box.DataPointer, count).Fill(new Vector4(value));
+            Context.UnmapSubresource(large, 0);
+        }
+        Fill(Context.MapSubresource(large, 0, MapMode.WriteDiscard, MapFlags.None), Count, 5);
+        scene.DrawPixel(0);
+        var blocks = Device.DynamicBuffers.BlockCount;
+        for (var i = 1; i <= 100; i++)
+        {
+            Fill(Context.MapDiscard(large, 32), 2, i);
+            scene.DrawPixel(i);
+        }
+        Assert.InRange(Device.DynamicBuffers.BlockCount, 1, blocks + 1);
+        Fill(Context.MapSubresource(large, 0, MapMode.WriteDiscard, MapFlags.None), Count, 6);
+        scene.DrawPixel(101);
+
+        var pixels = scene.Read();
+        Assert.Equal(new Vector4(5), pixels[0]);
+        for (var i = 1; i <= 100; i++)
+        {
+            Assert.Equal(new Vector4(i, i, 0, 0), pixels[i]);
+        }
+        Assert.Equal(new Vector4(6), pixels[101]);
+        Assert.Throws<ArgumentOutOfRangeException>(() => Context.MapDiscard(large, Count * 16 + 16));
+        using var vertices = new Buffer(Device, 64, ResourceUsage.Dynamic, BindFlags.VertexBuffer, CpuAccessFlags.Write, ResourceOptionFlags.None, 0);
+        Assert.Throws<ArgumentException>(() => Context.MapDiscard(vertices, 16));
+    }
+
+    [Fact]
     public void AFrameWithHugeUpdatesIsSubmittedInParts()
     {
         using var scene = new TestScene(Device);

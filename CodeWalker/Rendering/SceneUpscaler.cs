@@ -1,12 +1,11 @@
 using CodeWalker.World;
 using SharpDX;
-using SharpDX.Direct3D11;
-using SharpDX.DXGI;
+using CodeWalker.Rendering.Direct3D12;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using Device = SharpDX.Direct3D11.Device;
+using Device = CodeWalker.Rendering.Direct3D12.Device;
 
 namespace CodeWalker.Rendering
 {
@@ -29,12 +28,7 @@ namespace CodeWalker.Rendering
         /// <summary>A quick check, without loading anything, for whether it is worth offering an upscaler on this system.</summary>
         public static bool IsSupported(UpscalerType type, Device? device)
         {
-            return type switch
-            {
-                UpscalerType.Dlss => DlssUpscaler.IsSupported(device),
-                UpscalerType.Fsr => FsrUpscaler.IsSupported(device),
-                _ => false,
-            };
+            return false;
         }
 
         /// <summary>Starts the upscaler for a mode, or returns null when the libraries, driver or GPU cannot run it.</summary>
@@ -61,9 +55,7 @@ namespace CodeWalker.Rendering
 
         protected static int GetVendorId(Device device)
         {
-            using var dxgi = device.QueryInterface<SharpDX.DXGI.Device>();
-            using var adapter = dxgi.Adapter;
-            return adapter.Description.VendorId;
+            return (int)device.Adapter.VendorId;
         }
 
 

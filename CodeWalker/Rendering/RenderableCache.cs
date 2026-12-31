@@ -1,12 +1,12 @@
-using SharpDX.Direct3D11;
+using CodeWalker.Rendering.Direct3D12;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using Device = SharpDX.Direct3D11.Device;
-using Buffer = SharpDX.Direct3D11.Buffer;
+using Device = CodeWalker.Rendering.Direct3D12.Device;
+using Buffer = CodeWalker.Rendering.Direct3D12.Buffer;
 using CodeWalker.World;
 using System.Collections.Concurrent;
 using CodeWalker.GameFiles;
@@ -119,35 +119,43 @@ namespace CodeWalker.Rendering
         }
         public void OnDeviceDestroyed()
         {
-            currentDevice = null;
+            //waits for the content thread, which may be in the middle of a load, so that nothing is created on the device after this
+            lock (updateSyncRoot)
+            {
+                currentDevice = null;
 
-            renderables.Clear();
-            textures.Clear();
-            boundcomps.Clear();
-            instbatches.Clear();
-            lodlights.Clear();
-            distlodlights.Clear();
-            pathbatches.Clear();
-            waterquads.Clear();
+                renderables.Clear();
+                textures.Clear();
+                boundcomps.Clear();
+                instbatches.Clear();
+                lodlights.Clear();
+                distlodlights.Clear();
+                pathbatches.Clear();
+                waterquads.Clear();
+            }
         }
 
         public bool ContentThreadProc()
         {
-            if (currentDevice == null) return false; //can't do anything with no device
-
             bool itemsStillPending = false;
 
             lock (updateSyncRoot)
             {
+                var device = currentDevice;
+                if (device == null || device.Lost != null)
+                {
+                    return false; //can't do anything with no device
+                }
+
                 //load the queued items if possible
-                int renderablecount = renderables.LoadProc(currentDevice, MaxItemsPerLoop);
-                int texturecount = textures.LoadProc(currentDevice, MaxItemsPerLoop);
-                int boundcompcount = boundcomps.LoadProc(currentDevice, MaxItemsPerLoop);
-                int instbatchcount = instbatches.LoadProc(currentDevice, MaxItemsPerLoop);
-                int lodlightcount = lodlights.LoadProc(currentDevice, MaxItemsPerLoop);
-                int distlodlightcount = distlodlights.LoadProc(currentDevice, MaxItemsPerLoop);
-                int pathbatchcount = pathbatches.LoadProc(currentDevice, MaxItemsPerLoop);
-                int waterquadcount = waterquads.LoadProc(currentDevice, MaxItemsPerLoop);
+                int renderablecount = renderables.LoadProc(device, MaxItemsPerLoop);
+                int texturecount = textures.LoadProc(device, MaxItemsPerLoop);
+                int boundcompcount = boundcomps.LoadProc(device, MaxItemsPerLoop);
+                int instbatchcount = instbatches.LoadProc(device, MaxItemsPerLoop);
+                int lodlightcount = lodlights.LoadProc(device, MaxItemsPerLoop);
+                int distlodlightcount = distlodlights.LoadProc(device, MaxItemsPerLoop);
+                int pathbatchcount = pathbatches.LoadProc(device, MaxItemsPerLoop);
+                int waterquadcount = waterquads.LoadProc(device, MaxItemsPerLoop);
 
 
                 itemsStillPending =
@@ -373,6 +381,13 @@ namespace CodeWalker.Rendering
                         item.Load(device);
                         loadeditems.AddLast(item);
                         Interlocked.Add(ref CacheUse, item.DataSize);
+                    }
+                    catch (DeviceLostException)
+                    {
+                        // The render thread reports it. Everything else in the queue would fail in the same way.
+                        item.IsLoaded = false;
+                        failedLoads.Enqueue(item);
+                        break;
                     }
                     catch (Exception ex)
                     {

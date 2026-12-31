@@ -1,7 +1,7 @@
 using CodeWalker.GameFiles;
 using CodeWalker.World;
 using SharpDX;
-using SharpDX.Direct3D11;
+using CodeWalker.Rendering.Direct3D12;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -367,10 +367,19 @@ namespace CodeWalker.Rendering
         private static void SaveFrame(DXManager dxman, DeviceContext context, string path)
         {
             var desc = dxman.backbuffer!.Description;
-            desc.SampleDescription = new SharpDX.DXGI.SampleDescription(1, 0);
+            bool multisampled = desc.SampleDescription.Count > 1;
+            desc.Format = Format.R8G8B8A8_UNorm;
+            desc.SampleDescription = new SampleDescription(1, 0);
             desc.BindFlags = BindFlags.None;
             using var resolved = new Texture2D(context.Device, desc);
-            context.ResolveSubresource(dxman.backbuffer, 0, resolved, 0, desc.Format);
+            if (multisampled)
+            {
+                context.ResolveSubresource(dxman.backbuffer, 0, resolved, 0, desc.Format);
+            }
+            else
+            {
+                context.CopyResource(dxman.backbuffer, resolved);
+            }
             desc.Usage = ResourceUsage.Staging;
             desc.CpuAccessFlags = CpuAccessFlags.Read;
             using var staging = new Texture2D(context.Device, desc);
