@@ -65,10 +65,11 @@ namespace CodeWalker.Rendering.Direct3D12
         /// <summary>Copies out of this page that no command list contains yet.</summary>
         public int Pending;
 
-        public UploadPage(Device device, long size)
+        /// <param name="behind">Memory that belongs to the page, but is never given out.</param>
+        public UploadPage(Device device, long size, int behind = 0)
         {
             Size = size;
-            Resource = device.CreateNativeBuffer(size, D12.HeapType.Upload, D12.ResourceFlags.None, D12.ResourceStates.GenericRead);
+            Resource = device.CreateNativeBuffer(size + behind, D12.HeapType.Upload, D12.ResourceFlags.None, D12.ResourceStates.GenericRead);
             void* data = null;
             Resource.Map(0, &data).CheckError();
             Data = (byte*)data;
@@ -87,6 +88,10 @@ namespace CodeWalker.Rendering.Direct3D12
     /// </summary>
     internal sealed unsafe class UploadRing(Device device, long pageSize) : IDisposable
     {
+        // Where a shader uses an index, WARP reads up to 64 KB from the start of the constants for the lanes that are switched
+        // off, and the device is lost when that ends behind the last page.
+        private const int ReadAhead = 65536;
+
         private readonly Queue<UploadPage> retired = new();
         private readonly Stack<UploadPage> free = new();
         private UploadPage? page;
@@ -120,12 +125,12 @@ namespace CodeWalker.Rendering.Direct3D12
             if (size > pageSize)
             {
                 PageCount++;
-                page = new UploadPage(device, (size + 0xFFFFL) & ~0xFFFFL);
+                page = new UploadPage(device, (size + 0xFFFFL) & ~0xFFFFL, ReadAhead);
             }
             else if (!free.TryPop(out page))
             {
                 PageCount++;
-                page = new UploadPage(device, pageSize);
+                page = new UploadPage(device, pageSize, ReadAhead);
             }
             return page;
         }

@@ -50,11 +50,13 @@ public class LeftoverStateTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ANormalOrSpecularMapIsOnlyReadByItsMaterial(bool deferred)
+    [AdapterData(TestAdapter.Nvidia, true)]
+    [AdapterData(TestAdapter.Nvidia, false)]
+    [AdapterData(TestAdapter.Amd, true)]
+    [AdapterData(TestAdapter.Amd, false)]
+    public void ANormalOrSpecularMapIsOnlyReadByItsMaterial(TestAdapter adapter, bool deferred)
     {
-        using var test = new TestDevice(TestAdapter.Warp);
+        using var test = new TestDevice(adapter);
         var diffuse = TestModels.Texture(test.Device, 1);
         var polluter = Box(test, NormalSpecDetail, textures: [(ShaderParamNames.DiffuseSampler, diffuse), (ShaderParamNames.BumpSampler, TestModels.Texture(test.Device, 2, false)), (ShaderParamNames.SpecSampler, TestModels.Texture(test.Device, 3, false))]);
         var detail = Box(test, NormalSpecDetail, textures: [(ShaderParamNames.DiffuseSampler, diffuse), (ShaderParamNames.DetailSampler, TestModels.Texture(test.Device, 4, false))]);
@@ -82,22 +84,26 @@ public class LeftoverStateTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ASecondTextureCanBeThereBeforeTheFirst(bool deferred)
+    [AdapterData(TestAdapter.Nvidia, true)]
+    [AdapterData(TestAdapter.Nvidia, false)]
+    [AdapterData(TestAdapter.Amd, true)]
+    [AdapterData(TestAdapter.Amd, false)]
+    public void ASecondTextureCanBeThereBeforeTheFirst(TestAdapter adapter, bool deferred)
     {
-        using var test = new TestDevice(TestAdapter.Warp);
+        using var test = new TestDevice(adapter);
         var polluter = Box(test, NormalSpecDetail, textures: [(ShaderParamNames.DiffuseSampler, TestModels.Texture(test.Device, 1, false))]);
         var loading = Box(test, NormalSpecDetail, VertexType.PNCTTX, 0, (ShaderParamNames.DiffuseSampler, TestModels.Loading()), (ShaderParamNames.DiffuseSampler2, TestModels.Texture(test.Device, 2, false)));
         Check(test, [polluter], loading, deferred: deferred);
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void TerrainLayersThatAreMissingAreFlat(bool deferred)
+    [AdapterData(TestAdapter.Nvidia, true)]
+    [AdapterData(TestAdapter.Nvidia, false)]
+    [AdapterData(TestAdapter.Amd, true)]
+    [AdapterData(TestAdapter.Amd, false)]
+    public void TerrainLayersThatAreMissingAreFlat(TestAdapter adapter, bool deferred)
     {
-        using var test = new TestDevice(TestAdapter.Warp);
+        using var test = new TestDevice(adapter);
         var diffuse = TestModels.Texture(test.Device, 1, false);
         var normal = TestModels.Texture(test.Device, 2, false);
         var other = TestModels.Texture(test.Device, 3, false);
@@ -121,11 +127,13 @@ public class LeftoverStateTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void TreeBillboardsDoNotKeepTheParametersOfTheLast(bool deferred)
+    [AdapterData(TestAdapter.Nvidia, true)]
+    [AdapterData(TestAdapter.Nvidia, false)]
+    [AdapterData(TestAdapter.Amd, true)]
+    [AdapterData(TestAdapter.Amd, false)]
+    public void TreeBillboardsDoNotKeepTheParametersOfTheLast(TestAdapter adapter, bool deferred)
     {
-        using var test = new TestDevice(TestAdapter.Warp);
+        using var test = new TestDevice(adapter);
         var texture = TestModels.Texture(test.Device, 1);
         RenderableGeometry Tree(params (ShaderParamNames Name, Vector4 Value)[] parameters)
         {
@@ -151,10 +159,12 @@ public class LeftoverStateTests
         }
     }
 
-    [Fact]
-    public void AGeometryDoesNotGetTheBonesOfTheLastOne()
+    [Theory]
+    [AdapterData(TestAdapter.Nvidia)]
+    [AdapterData(TestAdapter.Amd)]
+    public void AGeometryDoesNotGetTheBonesOfTheLastOne(TestAdapter adapter)
     {
-        using var test = new TestDevice(TestAdapter.Warp);
+        using var test = new TestDevice(adapter);
         var nowhere = new Matrix3_s[255];
         CheckSkinned(test, null, own =>
         {
@@ -164,10 +174,12 @@ public class LeftoverStateTests
         });
     }
 
-    [Fact]
-    public void AModelDoesNotGetTheClothOfTheLastOne()
+    [Theory]
+    [AdapterData(TestAdapter.Nvidia)]
+    [AdapterData(TestAdapter.Amd)]
+    public void AModelDoesNotGetTheClothOfTheLastOne(TestAdapter adapter)
     {
-        using var test = new TestDevice(TestAdapter.Warp);
+        using var test = new TestDevice(adapter);
         var random = new Random(5);
         var cloth = new ClothInstance { Vertices = [.. Enumerable.Range(0, 254).Select(_ => new Vector4(random.NextFloat(-2, 2), random.NextFloat(-2, 2), random.NextFloat(-2, 2), 1))] };
         CheckSkinned(test, () =>
@@ -178,10 +190,12 @@ public class LeftoverStateTests
         }, own => TestModels.Create(test.Device, own), 0x01FF0200);
     }
 
-    [Fact]
-    public void ThePassesDoNotGetTheBonesOfEachOther()
+    [Theory]
+    [AdapterData(TestAdapter.Nvidia)]
+    [AdapterData(TestAdapter.Amd)]
+    public void ThePassesDoNotGetTheBonesOfEachOther(TestAdapter adapter)
     {
-        using var test = new TestDevice(TestAdapter.Warp);
+        using var test = new TestDevice(adapter);
         using var rig = new WorldRig(test, false);
         var skinned = new Placed(TestModels.Create(test.Device, TestModels.Box(test.Device, VertexType.PBBNCT)), inFront);
         var expected = rig.DrawAndRead(skinned);
@@ -197,11 +211,13 @@ public class LeftoverStateTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void GrassIsNotInsideWhenTheLastObjectWas(bool deferred)
+    [AdapterData(TestAdapter.Nvidia, true)]
+    [AdapterData(TestAdapter.Nvidia, false)]
+    [AdapterData(TestAdapter.Amd, true)]
+    [AdapterData(TestAdapter.Amd, false)]
+    public void GrassIsNotInsideWhenTheLastObjectWas(TestAdapter adapter, bool deferred)
     {
-        using var test = new TestDevice(TestAdapter.Warp);
+        using var test = new TestDevice(adapter);
         using var rig = new WorldRig(test, false, deferred, shadows: false);
         rig.Grass.Add(TestModels.Grass(test.Device, inFront));
         var box = TestModels.Create(test.Device, Box(test, 0));

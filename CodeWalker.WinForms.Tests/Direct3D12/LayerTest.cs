@@ -19,6 +19,13 @@ public sealed class Direct3D12Collection
     [ModuleInitializer]
     internal static void EnableDebugLayer()
     {
+        if (HardwareGuard.ValidatesOnGpu && Vortice.Direct3D12.D3D12.D3D12GetDebugInterface(out Vortice.Direct3D12.Debug.ID3D12Debug1? debug).Success)
+        {
+            using (debug)
+            {
+                debug!.SetEnableGPUBasedValidation(true);
+            }
+        }
         Device.PrepareDebugLayer(true);
         DXManager.PipelineCacheFolder = null; // the forms that tests open must not write to the user's
     }
@@ -56,6 +63,10 @@ public abstract class LayerTest : IDisposable
 
     internal static Device CreateDevice(int descriptors = 65536, int maximumDescriptors = DescriptorRing.MaximumSize)
     {
+        if (Driver == DriverType.Hardware)
+        {
+            HardwareGuard.Check(0);
+        }
         return new Device(Driver, DeviceCreationFlags.Debug, descriptors, maximumDescriptors);
     }
 
@@ -75,7 +86,7 @@ public abstract class LayerTest : IDisposable
     internal static List<string> TakeMessages(Device device)
     {
         var messages = device.IsDisposed ? [] : device.TakeDebugMessages();
-        messages.RemoveAll(message => message.Contains("MismatchingClearValue", StringComparison.OrdinalIgnoreCase)
+        messages.RemoveAll(message => (HardwareGuard.ValidatesOnGpu && message.Contains("GpuBasedValidationResourceStateImprecise")) || message.Contains("MismatchingClearValue", StringComparison.OrdinalIgnoreCase)
             || message.Contains("RenderTargetViewNotSet", StringComparison.OrdinalIgnoreCase));
         return messages;
     }

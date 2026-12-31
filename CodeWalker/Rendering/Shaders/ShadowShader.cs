@@ -224,11 +224,17 @@ namespace CodeWalker.Rendering
         public override void SetSceneVars(DeviceContext context, Camera camera, Shadowmap? shadowmap, ShaderGlobalLights lights)
         {
         }
-        public void SetSceneVars(DeviceContext context, Matrix shadowviewproj)
+        /// <summary>What the vertex shader reads for a cascade.</summary>
+        internal static ShadowShaderVSSceneVars GetSceneVars(Matrix shadowviewproj, Vector4 wind)
         {
-            VSSceneVars.Vars.ViewProj = Matrix.Transpose(shadowviewproj);
-            VSSceneVars.Vars.WindVector = WindVector;
+            return new ShadowShaderVSSceneVars { ViewProj = Matrix.Transpose(shadowviewproj), WindVector = wind };
+        }
+        /// <param name="source">Where the GPU has written them, or zero. Has to be taken back with <see cref="ResetSceneVars"/>.</param>
+        public void SetSceneVars(DeviceContext context, Matrix shadowviewproj, ulong source = 0)
+        {
+            VSSceneVars.Vars = GetSceneVars(shadowviewproj, WindVector);
             VSSceneVars.Update(context);
+            context.SetConstantsSource(VSSceneVars.Buffer!, source);
             VSSceneVars.SetVSCBuffer(context, 0);
 
             //same for every geometry
@@ -237,6 +243,11 @@ namespace CodeWalker.Rendering
             GeomVars.SetVSCBuffer(context, 3);
             context.VertexShader.SetSampler(0, texsamplerc);
             context.PixelShader.SetSampler(0, texsampler);
+        }
+
+        public void ResetSceneVars(DeviceContext context)
+        {
+            context.SetConstantsSource(VSSceneVars.Buffer!, 0);
         }
 
         public override void SetEntityVars(DeviceContext context, ref RenderableInst rend)

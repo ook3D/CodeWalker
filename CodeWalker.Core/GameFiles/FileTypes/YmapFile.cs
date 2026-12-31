@@ -64,6 +64,10 @@ namespace CodeWalker.GameFiles
         public List<string>? SaveWarnings = null;
         public bool LodManagerUpdate = false; //forces the LOD manager to refresh this ymap when rendering
         public YmapEntityDef[]? LodManagerOldEntities; //when entities are removed, need the old ones to remove from lod manager
+        private int archetypeChanges;
+        /// <summary>Changes when one of the entities gets another archetype, or another name of one.</summary>
+        public int ArchetypeChanges => System.Threading.Volatile.Read(ref archetypeChanges);
+        internal void CountArchetypeChange() => System.Threading.Interlocked.Increment(ref archetypeChanges);
 
 
         public YmapFile() : base(null, GameFileType.Ymap)
@@ -1823,7 +1827,21 @@ namespace CodeWalker.GameFiles
     [TypeConverter(typeof(ExpandableObjectConverter))]
     public class YmapEntityDef
     {
-        public Archetype? Archetype { get; set; } //cached by GameFileCache on loading...
+        /// <summary>Is told of what changes, or null if no world view shows the entity.</summary>
+        public volatile IWorldObserver? Observer;
+
+        /// <summary>
+        /// Has to be called after a change to one of the fields that the drawing, the choice of the LOD or the test against the
+        /// view look at. The properties call it themselves.
+        /// </summary>
+        public void NotifyChanged() => Observer?.Changed();
+
+        private Archetype? archetypeValue;
+        public Archetype? Archetype //cached by GameFileCache on loading...
+        {
+            get => archetypeValue;
+            set { archetypeValue = value; Ymap?.CountArchetypeChange(); NotifyChanged(); }
+        }
         public Vector3 BBMin;//oriented archetype AABBmin
         public Vector3 BBMax;//oriented archetype AABBmax
         public Vector3 BBCenter; //oriented archetype AABB center
@@ -1836,20 +1854,60 @@ namespace CodeWalker.GameFiles
         public float ChildLodDist;
 
         public CEntityDef _CEntityDef;
-        public CEntityDef CEntityDef { get { return _CEntityDef; } set { _CEntityDef = value; } }
+        public CEntityDef CEntityDef { get { return _CEntityDef; } set { _CEntityDef = value; Ymap?.CountArchetypeChange(); NotifyChanged(); } }
         private List<YmapEntityDef>? ChildList { get; set; }
         public YmapEntityDef[]? Children { get; set; }
         public YmapEntityDef[]? ChildrenMerged;// { get; set; }
-        public Vector3 Position { get; set; }
-        public Quaternion Orientation { get; set; }
-        public Vector3 Scale { get; set; }
-        public bool IsMlo { get; set; }
-        public MloInstanceData? MloInstance { get; set; }
-        public YmapEntityDef? MloParent { get; set; }
-        public MloInstanceEntitySet? MloEntitySet { get; set; }
+        private Vector3 positionValue;
+        public Vector3 Position
+        {
+            get => positionValue;
+            set { positionValue = value; NotifyChanged(); }
+        }
+        private Quaternion orientationValue;
+        public Quaternion Orientation
+        {
+            get => orientationValue;
+            set { orientationValue = value; NotifyChanged(); }
+        }
+        private Vector3 scaleValue;
+        public Vector3 Scale
+        {
+            get => scaleValue;
+            set { scaleValue = value; NotifyChanged(); }
+        }
+        private bool isMloValue;
+        public bool IsMlo
+        {
+            get => isMloValue;
+            set { isMloValue = value; NotifyChanged(); }
+        }
+        private MloInstanceData? mloInstanceValue;
+        public MloInstanceData? MloInstance
+        {
+            get => mloInstanceValue;
+            set { mloInstanceValue = value; NotifyChanged(); }
+        }
+        private YmapEntityDef? mloParentValue;
+        public YmapEntityDef? MloParent
+        {
+            get => mloParentValue;
+            set { mloParentValue = value; NotifyChanged(); }
+        }
+        private MloInstanceEntitySet? mloEntitySetValue;
+        public MloInstanceEntitySet? MloEntitySet
+        {
+            get => mloEntitySetValue;
+            set { mloEntitySetValue = value; NotifyChanged(); }
+        }
         public Vector3 MloRefPosition { get; set; }
         public Quaternion MloRefOrientation { get; set; }
-        public MetaWrapper[] Extensions { get; set; } = [];
+        private MetaWrapper[] extensionsValue = [];
+        public MetaWrapper[] Extensions
+        {
+            get => extensionsValue;
+            set { extensionsValue = value; NotifyChanged(); }
+        }
 
         public int Index { get; set; }
         public float Distance { get; set; } //used for rendering
@@ -1866,13 +1924,25 @@ namespace CodeWalker.GameFiles
         public Vector3 WidgetPosition = Vector3.Zero;
         public Quaternion WidgetOrientation = Quaternion.Identity;
 
-        public uint EntityHash { get; set; } = 0; //used by CW as a unique position+name identifier
+        private uint entityHashValue;
+        public uint EntityHash //used by CW as a unique position+name identifier
+        {
+            get => entityHashValue;
+            set { entityHashValue = value; NotifyChanged(); }
+        }
 
         public LinkedList<YmapEntityDef>? LodManagerChildren;
         public object? LodManagerRenderable;
 
 
-        public LightInstance[]? Lights { get; set; }
+        private LightInstance[]? lightsValue;
+        public LightInstance[]? Lights
+        {
+            get => lightsValue;
+            set { lightsValue = value; NotifyChanged(); }
+        }
+        /// <summary>False for an empty list, which only says that the model was searched for lights. LightsBBCenter counts if this is true.</summary>
+        public bool HasLights => lightsValue is { Length: > 0 };
         //public uint[] LightHashTest { get; set; }
 
         public bool LodInParentYmap
@@ -1882,6 +1952,7 @@ namespace CodeWalker.GameFiles
             {
                 if (value) _CEntityDef.flags |= 8u;
                 else _CEntityDef.flags &= ~8u;
+                NotifyChanged();
             }
         }
 
@@ -1968,6 +2039,14 @@ namespace CodeWalker.GameFiles
 
 
 
+        /// <summary>The archetype itself has to be set as well. An open project does that if nobody else has.</summary>
+        public void SetArchetypeName(MetaHash name)
+        {
+            _CEntityDef.archetypeName = name;
+            Ymap?.CountArchetypeChange();
+            NotifyChanged();
+        }
+
         public void SetArchetype(Archetype? arch)
         {
             Archetype = arch;
@@ -2017,6 +2096,7 @@ namespace CodeWalker.GameFiles
                         BBCenter = (BBMax + BBMin) * 0.5f;
                         BBExtent = (BBMax - BBMin) * 0.5f;
                     }
+                    NotifyChanged();
                 }
                 else if (IsMlo) // archetype is no longer an mlo
                 {
@@ -2133,6 +2213,7 @@ namespace CodeWalker.GameFiles
                 {
                     ChildLodDist = LodDist * 0.5f;
                 }
+                NotifyChanged();
             }
         }
 
@@ -2397,6 +2478,7 @@ namespace CodeWalker.GameFiles
                 if (oldp._CEntityDef.numChildren > 0)
                 {
                     oldp._CEntityDef.numChildren--;
+                    oldp.NotifyChanged();
                 }
                 if (oldp.Ymap != null)
                 {
@@ -2425,6 +2507,7 @@ namespace CodeWalker.GameFiles
                 }
                 p.AddChildDirect(this);
                 p._CEntityDef.numChildren++;
+                p.NotifyChanged();
                 _CEntityDef.parentIndex = p.Index;
                 LodInParentYmap = (p.Ymap != Ymap);
                 if (p.Ymap == Ymap)
@@ -2441,6 +2524,7 @@ namespace CodeWalker.GameFiles
                     }
                 }
             }
+            NotifyChanged();
 
             if (Ymap != null)
             {

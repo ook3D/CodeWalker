@@ -121,6 +121,7 @@ namespace CodeWalker.Project.Panels
         {
             if (CurrentEntitySet == null) return;
             CurrentEntitySet.ForceVisible = ForceVisibleCheckBox.Checked;
+            CurrentEntitySet.OwnerMlo?.NotifyChanged();
         }
 
         private void LocationsListBox_SelectedIndexChanged(object sender, EventArgs e)
@@ -153,6 +154,7 @@ namespace CodeWalker.Project.Panels
             if (ind < CurrentEntitySet.Locations.Length)
             {
                 CurrentEntitySet.Locations[ind] = item.Location;
+                CurrentEntitySet.OwnerMlo?.NotifyChanged();
 
                 ProjectForm.SetYtypHasChanged(true);
 

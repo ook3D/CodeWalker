@@ -65,7 +65,9 @@ struct VS_INPUT
     float2 Texcoord0 : TEXCOORD0;
     float2 Texcoord1 : TEXCOORD1;
     float2 Texcoord2 : TEXCOORD2;
+#ifndef GPU_VERTEX
     float2 Texcoord3 : TEXCOORD3;
+#endif
     float4 Colour0   : COLOR0;
     float4 Colour1   : COLOR1;
 };

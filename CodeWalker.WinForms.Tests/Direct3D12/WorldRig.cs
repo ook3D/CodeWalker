@@ -173,11 +173,14 @@ internal sealed class WorldRig : IDisposable
 
     public void Draw(params Placed[] world) => Draw((IEnumerable<Placed>)world);
 
-    public void Draw(IEnumerable<Placed> world)
+    public void Draw(IEnumerable<Placed> world) => Draw(() => Enqueue(world));
+
+    /// <param name="enqueue">Hands on what is in the frame.</param>
+    public void Draw(Action enqueue)
     {
         manager.ClearRenderTarget(test.Context);
         Shaders.BeginFrame(test.Context, Time, 1 / 60f);
-        Enqueue(world);
+        enqueue();
         foreach (var batch in Grass)
         {
             var inst = batch;

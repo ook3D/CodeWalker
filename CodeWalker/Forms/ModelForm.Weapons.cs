@@ -120,11 +120,16 @@ namespace CodeWalker.Forms
                     if (previewWeapon == null || weaponTints.SelectedIndex < 0) return;
                     var tint = (uint)weaponTints.SelectedIndex;
                     previewWeapon.RenderEntity._CEntityDef.tintValue = tint;
+                    previewWeapon.RenderEntity.NotifyChanged();
                     foreach (var component in weaponComponents)
                     {
                         component.Model.RenderEntity._CEntityDef.tintValue = component.Definition.Variant || component.Definition.ApplyTint ? tint : 0;
+                        component.Model.RenderEntity.NotifyChanged();
                         foreach (var extra in component.ExtraModels)
+                        {
                             extra.Value.RenderEntity._CEntityDef.tintValue = weaponCatalog?.Components.GetValueOrDefault(extra.Key)?.ApplyTint == true ? tint : 0;
+                            extra.Value.RenderEntity.NotifyChanged();
+                        }
                     }
                 }
             };

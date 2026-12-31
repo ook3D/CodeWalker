@@ -139,7 +139,7 @@ public sealed class IndirectTests
         for (var round = 0; round < 2; round++)
         {
             var list = test.Context.BeginExplicit();
-            list.SetComputeRootSignature(indirect.Root);
+            list.SetComputeRootSignature(indirect.ComputeRoot);
             list.SetComputeRootUnorderedAccessView(IndirectCommands.FirstUnordered, commands.BufferCore.Address);
             list.SetComputeRootUnorderedAccessView(IndirectCommands.FirstUnordered + 1, values.BufferCore.Address);
             test.Context.RequireState(commands, D12.ResourceStates.UnorderedAccess);
@@ -162,13 +162,22 @@ public sealed class IndirectTests
         Assert.Equal([new Vector4(1), new Vector4(1), new Vector4(1), default], scene.Read()[..4]);
     }
 
+    /// <summary>More root arguments than these hung a GPU: see IndirectCommands.CreateDrawRoot. Compute shaders may have more.</summary>
+    [Fact]
+    public void TheLayoutsOfDrawsStaySmall()
+    {
+        using var test = new TestDevice(TestAdapter.Warp);
+        Assert.Equal([26u, 18u], test.Device.Indirect.DrawRootSizes);
+    }
+
     [Theory]
     [InlineData("cs_5_0", "RWStructuredBuffer<uint> b : register(u0); [numthreads(1, 1, 1)] void main() { b[0] = 1; }", nameof(ShaderKind.Compute))] // no register spaces
     [InlineData("cs_5_1", "RWStructuredBuffer<uint> b : register(u0); [numthreads(1, 1, 1)] void main() { b[0] = 1; }", nameof(ShaderKind.Vertex))]
-    [InlineData("cs_5_1", "RWStructuredBuffer<uint> b : register(u4); [numthreads(1, 1, 1)] void main() { b[0] = 1; }", nameof(ShaderKind.Compute))]
+    [InlineData("cs_5_1", "RWStructuredBuffer<uint> b : register(u8); [numthreads(1, 1, 1)] void main() { b[0] = 1; }", nameof(ShaderKind.Compute))]
     [InlineData("cs_5_1", "RWStructuredBuffer<uint> b : register(u0, space1); [numthreads(1, 1, 1)] void main() { b[0] = 1; }", nameof(ShaderKind.Compute))]
     [InlineData("cs_5_1", "RWBuffer<uint> b : register(u0); [numthreads(1, 1, 1)] void main() { b[0] = 1; }", nameof(ShaderKind.Compute))]
     [InlineData("ps_5_1", "cbuffer C : register(b3) { float4 c; }; float4 main() : SV_Target { return c; }", nameof(ShaderKind.Pixel))]
+    [InlineData("cs_5_1", "StructuredBuffer<uint> a : register(t10); RWStructuredBuffer<uint> b : register(u0); [numthreads(1, 1, 1)] void main() { b[0] = a[0]; }", nameof(ShaderKind.Compute))]
     [InlineData("ps_5_1", "StructuredBuffer<float4> b : register(t6); float4 main() : SV_Target { return b[0]; }", nameof(ShaderKind.Pixel))]
     [InlineData("ps_5_1", "Texture2D t : register(t0); float4 main() : SV_Target { return t.Load(0); }", nameof(ShaderKind.Pixel))]
     [InlineData("ps_5_1", "Texture2D t[4] : register(t0, space1); float4 main(nointerpolation uint i : I) : SV_Target { return t[i].Load(0); }", nameof(ShaderKind.Pixel))]

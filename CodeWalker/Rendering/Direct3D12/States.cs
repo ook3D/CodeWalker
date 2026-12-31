@@ -231,19 +231,24 @@ namespace CodeWalker.Rendering.Direct3D12
         public readonly string Key = key;
         public readonly D12.InputElementDescription[] Elements = elements;
 
-        public static InputLayoutCore Get(Device device, InputElement[] elements)
+        /// <param name="slots">More than one for commands that the GPU writes only: nothing else binds more vertex buffers.</param>
+        public static InputLayoutCore Get(Device device, InputElement[] elements, int slots = 1)
         {
             var writer = new KeyWriter();
             var native = new D12.InputElementDescription[elements.Length];
             for (var i = 0; i < elements.Length; i++)
             {
                 ref var element = ref elements[i];
-                if (element.Slot != 0)
+                if (element.Slot < 0 || element.Slot >= slots)
                 {
                     throw new NotSupportedException("Vertices come from one buffer, in slot 0.");
                 }
-                native[i] = new D12.InputElementDescription(element.SemanticName, (uint)element.SemanticIndex, Formats.Native(element.Format), unchecked((uint)element.AlignedByteOffset), 0);
+                native[i] = new D12.InputElementDescription(element.SemanticName, (uint)element.SemanticIndex, Formats.Native(element.Format), unchecked((uint)element.AlignedByteOffset), (uint)element.Slot);
                 writer.Add(element.SemanticName.ToUpperInvariant()).Add(element.SemanticIndex).Add((int)element.Format).Add(element.AlignedByteOffset);
+                if (slots > 1)
+                {
+                    writer.Add(element.Slot);
+                }
             }
             var key = writer.ToString();
             return device.InputLayouts.Get(key, id => new InputLayoutCore(id, key, native));

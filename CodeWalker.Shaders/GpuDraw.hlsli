@@ -30,9 +30,15 @@ SamplerState TintWrapSS : register(s1, space1);
 
 // The constants of the material (b2, MaterialConstants in SceneRows.cs) start with those of the family's pixel shader,
 // which take 240 bytes at most, and end with those of its vertex shader, from byte 384 on.
+#ifdef GPU_VERTEX
+#define MATERIAL_FLAGS uint VertexFlags; // see GpuVertex.hlsli
+#define HasTransforms (VertexFlags & 1)
+#else
+#define MATERIAL_FLAGS uint HasTransforms;
+#endif
 #define MATERIAL_SHARED \
     uint4 PixelTextures[4]; /* by the register that the texture has in the other version of the shader */ \
-    uint HasTransforms; \
+    MATERIAL_FLAGS \
     uint TintTexture; \
     float TintHeight; \
     uint TintWraps;

@@ -525,6 +525,10 @@ namespace CodeWalker.Rendering.Direct3D12
         /// </summary>
         private ulong GetConstants(BufferCore buffer, int needed)
         {
+            if (buffer.Source != 0)
+            {
+                return buffer.Source;
+            }
             if (buffer.Changed || buffer.UploadedIn != Device.CurrentFence || buffer.Covered < needed)
             {
                 buffer.RequiredSize = Math.Max(buffer.RequiredSize, needed);
@@ -539,6 +543,21 @@ namespace CodeWalker.Rendering.Direct3D12
                 buffer.Changed = false;
             }
             return buffer.Address;
+        }
+
+        /// <summary>
+        /// Lets shaders read what the GPU has written in place of the contents of a constant buffer. That has to be in the
+        /// state for constants for as long as it is read.
+        /// </summary>
+        /// <param name="address">Zero to go back to the contents.</param>
+        internal void SetConstantsSource(Buffer buffer, ulong address)
+        {
+            var core = buffer.BufferCore;
+            if (core.Source != address)
+            {
+                core.Source = address;
+                ConstantsWritten(core);
+            }
         }
 
         private void ConstantsWritten(BufferCore buffer)

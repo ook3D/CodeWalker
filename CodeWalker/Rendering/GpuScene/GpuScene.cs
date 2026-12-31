@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Threading;
 using CodeWalker.GameFiles;
 using CodeWalker.Rendering.Direct3D12;
 using SharpDX.Direct3D;
@@ -29,6 +31,35 @@ namespace CodeWalker.Rendering
         public int CasterCount;
         public int LastFrame = -1;
         public bool Released;
+
+        // where the GPU picks what is drawn
+        /// <summary>Those that look like this.</summary>
+        public readonly List<ArchetypeNode> Archetypes = [];
+        /// <summary>The meshes that the GPU draws for each entity.</summary>
+        public readonly List<GpuMesh> Parts = [];
+        /// <summary>There is something that the CPU has to draw.</summary>
+        public bool HasLeftovers;
+        /// <summary>Place of the parts in their table, with room for some more.</summary>
+        public int FirstPart;
+        public int PartCapacity;
+        /// <summary>Entities that may be drawn with it.</summary>
+        public int Users;
+        private int reported;
+
+        /// <summary>Has to be called when something about the model or its textures has changed. May be called by any thread.</summary>
+        public void Report()
+        {
+            if (Interlocked.Exchange(ref reported, 1) == 0)
+            {
+                Scene.Report(this);
+            }
+        }
+
+        /// <summary>From now on changes are reported again. Has to come before looking at the model.</summary>
+        public void Heard()
+        {
+            Interlocked.Exchange(ref reported, 0);
+        }
     }
 
     internal sealed class GpuMesh(GpuModel model, RenderableGeometry geometry)
@@ -52,11 +83,14 @@ namespace CodeWalker.Rendering
         // in the world view
         /// <summary>Null if the old path draws the geometry there.</summary>
         public GpuShape? Shape;
+        public VertexSlots Vertices;
         public bool IsDecal;
         public GeometryTextures Textures;
         public MaterialConstants Constants;
-        /// <summary>The batch that the geometry was last added to.</summary>
+        /// <summary>The batch that the geometry was last added to, or belongs to as a part.</summary>
         public ShaderBatch? Batch;
+        /// <summary>Among the parts of its model.</summary>
+        public bool IsPart;
         public int LastFrame = -1;
 
         // what the rows were made from
@@ -135,7 +169,7 @@ namespace CodeWalker.Rendering
         internal const int IdleFrames = 600;
         private const int CheckedPerFrame = 256;
 
-        private const int MaximumEntities = 1 << 20;
+        internal const int MaximumEntities = 1 << 20;
         private const int MaximumItems = 1 << 22; // 65535 groups of 64 are the most that one dispatch can do
         private const int MaximumMeshes = 1 << 18;
         private const int MaximumConstants = 4096 * 16;
@@ -179,6 +213,9 @@ namespace CodeWalker.Rendering
         private Buffer? commands;
         private Buffer? groupCounts;
 
+        /// <summary>Lets the GPU pick what is drawn, or null as long as nobody has asked for that.</summary>
+        public GpuWorld? World { get; private set; }
+
         /// <summary>Models that only show in reflections are drawn as well.</summary>
         public bool RenderProxies { get; set; }
 
@@ -203,7 +240,7 @@ namespace CodeWalker.Rendering
         internal Buffer? Commands => commands;
 
         public long MemoryUse => entities.MemoryUse + items.MemoryUse + meshes.MemoryUse + materials.MemoryUse + entityDraws.MemoryUse + constants.MemoryUse
-            + SizeOf(counts) + SizeOf(visible) + SizeOf(commands) + SizeOf(groupCounts) + SizeOf(drawCommands);
+            + (World?.MemoryUse ?? 0) + SizeOf(counts) + SizeOf(visible) + SizeOf(commands) + SizeOf(groupCounts) + SizeOf(drawCommands);
 
         /// <param name="shaders">Have the settings of the view, and turn materials into constants.</param>
         /// <param name="capacity">Rows the tables start with. They grow when needed.</param>
@@ -218,6 +255,7 @@ namespace CodeWalker.Rendering
             entities = new SceneTable<EntityRow>(device, capacity, MaximumEntities);
             items = new SceneTable<ItemRow>(device, capacity * 2, MaximumItems);
             meshes = new SceneTable<MeshRow>(device, capacity, MaximumMeshes);
+            vertices = InputLayoutCore.Get(device, VertexSlots.Layout, IndirectCommands.VertexSlots);
             materials = new SceneTable<MaterialRow>(device, capacity, MaximumMeshes, meshes.Slots);
             entityDraws = new SceneTable<EntityDrawRow>(device, capacity, MaximumEntities, entities.Slots);
             constants = new SceneTable<MaterialConstants>(device, capacity, MaximumMeshes, meshes.Slots);
@@ -225,9 +263,14 @@ namespace CodeWalker.Rendering
             results = new ReadbackRing(device, 2 * sizeof(uint));
         }
 
-        private static IndirectShader Load(ShaderKind kind, string name)
+        internal static IndirectShader Load(ShaderKind kind, string name)
         {
             return new IndirectShader(kind, PathUtil.ReadAllBytes("Shaders\\" + name + ".cso"));
+        }
+
+        public GpuWorld CreateWorld()
+        {
+            return World ??= new GpuWorld(device, this, shaders);
         }
 
         private static long SizeOf(Buffer? buffer)
@@ -250,6 +293,10 @@ namespace CodeWalker.Rendering
         public void BeginFrame()
         {
             frame++;
+            if (World != null)
+            {
+                World.IsPicking = false;
+            }
             frameModels.Clear();
             frameInstances.Clear();
             ForgetReplaced();
@@ -265,11 +312,7 @@ namespace CodeWalker.Rendering
             var model = renderable.GpuModel;
             if (model == null || model.Scene != this)
             {
-                model = new GpuModel(this, renderable);
-                renderable.GpuModel = model;
-                models.Add(model);
-                CheckSettings();
-                Update(model); // so that it is drawn by the GPU from the start
+                model = GetModel(renderable); // so that it is drawn by the GPU from the start
             }
             if (!model.Instances.TryGetValue(entity, out var instance))
             {
@@ -290,7 +333,7 @@ namespace CodeWalker.Rendering
             instance.Row.SphereCentre = inst.BSCenter;
             instance.Draw.Tint = inst.TintPaletteIndex | (inst.IsInterior ? EntityDrawRow.Interior : 0);
             instance.Draw.Ambient = inst.AmbientScale ?? SharpDX.Vector2.One;
-            instance.Draw.Boxes = !inView ? 0u : entity.Lights == null ? 1u : 2u; // as in RenderLodManager.EntityInFrustum
+            instance.Draw.Boxes = !inView ? 0u : !entity.HasLights ? 1u : 2u; // as in RenderLodManager.EntityInFrustum
             instance.Draw.BoxCentre = entity.BBCenter;
             instance.Draw.BoxExtent = entity.BBExtent;
             instance.Draw.LightsCentre = entity.LightsBBCenter;
@@ -309,6 +352,61 @@ namespace CodeWalker.Rendering
             return instance;
         }
 
+        /// <summary>The model of a renderable, which is known from then on.</summary>
+        public GpuModel GetModel(Renderable renderable)
+        {
+            var model = renderable.GpuModel;
+            if (model == null || model.Scene != this)
+            {
+                model = new GpuModel(this, renderable);
+                renderable.GpuModel = model;
+                models.Add(model);
+                CheckSettings();
+                Update(model);
+            }
+            return model;
+        }
+
+        private readonly ConcurrentQueue<GpuModel> reports = new();
+
+        public void Report(GpuModel model)
+        {
+            reports.Enqueue(model);
+        }
+
+        /// <summary>Brings the models up to date that something was reported of, or all if the settings have changed.</summary>
+        public void UpdateReported()
+        {
+            if (CheckSettings())
+            {
+                UpdateAll();
+            }
+            while (reports.TryDequeue(out var model))
+            {
+                model.Heard();
+                if (!model.Released)
+                {
+                    Update(model);
+                }
+            }
+        }
+
+        public void UpdateAll()
+        {
+            foreach (var model in models)
+            {
+                model.Heard();
+                Update(model);
+            }
+        }
+
+        /// <summary>Told when a model was looked at.</summary>
+        public Action<GpuModel>? Updated;
+        /// <summary>Told before a model goes away.</summary>
+        public Action<GpuModel>? Releasing;
+
+        public IReadOnlyCollection<GpuModel> Models => models;
+
         /// <summary>
         /// Compares the tables with what was submitted. Looking at each model once per frame, just before it is drawn,
         /// catches every change: textures that arrived or left, edited materials, moved entities. The rows are only made
@@ -317,15 +415,7 @@ namespace CodeWalker.Rendering
         /// </summary>
         public void Prepare()
         {
-            Span<uint> result = stackalloc uint[2];
-            if (results.TryRead(MemoryMarshal.AsBytes(result)))
-            {
-                DrawnMeshes = (int)result[0];
-                if (result[1] != 0)
-                {
-                    throw new InvalidOperationException($"{result[1]} shadow casters had no room in the lists of the GPU.");
-                }
-            }
+            ReadResults();
             CheckSettings();
             foreach (var model in frameModels)
             {
@@ -341,6 +431,20 @@ namespace CodeWalker.Rendering
             foreach (var mesh in replaced)
             {
                 mesh.Batch!.TakeBack(this);
+            }
+        }
+
+        /// <summary>Of the shadows. Has to be called once per frame.</summary>
+        private void ReadResults()
+        {
+            Span<uint> result = stackalloc uint[2];
+            if (results.TryRead(MemoryMarshal.AsBytes(result)))
+            {
+                DrawnMeshes = (int)result[0];
+                if (result[1] != 0)
+                {
+                    throw new InvalidOperationException($"{result[1]} shadow casters had no room in the lists of the GPU.");
+                }
             }
         }
 
@@ -387,14 +491,16 @@ namespace CodeWalker.Rendering
         }
 
         // What GetGeomVars of the shader classes looks at but for the geometry.
-        private void CheckSettings()
+        private bool CheckSettings()
         {
             var current = (shaders.Basic.RenderMode, shaders.Basic.RenderTextureSampler, shaders.Basic.SpecularEnable, shaders.Basic.AlphaScale, shaders.Terrain.RenderMode, shaders.Terrain.RenderTextureSampler);
             if (current != knownSettings)
             {
                 knownSettings = current;
                 settings++;
+                return true;
             }
+            return false;
         }
 
         /// <summary>
@@ -421,12 +527,21 @@ namespace CodeWalker.Rendering
             var texturesHD = geometry.RenderableTexturesHD;
             if (mesh.Seen.Length != textures.Length + texturesHD.Length)
             {
+                ForgetSeen(mesh);
                 mesh.Seen = new SeenTexture[textures.Length + texturesHD.Length];
                 changed = true;
             }
             for (var i = 0; i < mesh.Seen.Length; i++)
             {
-                var texture = SeenTexture.Get(i < textures.Length ? textures[i] : texturesHD[i - textures.Length]);
+                var source = i < textures.Length ? textures[i] : texturesHD[i - textures.Length];
+                if (source != mesh.Seen[i].Texture)
+                {
+                    source?.AddUser(mesh.Model); // before looking at it, as it may be loaded at any time
+                    mesh.Seen[i].Texture?.RemoveUser(mesh.Model);
+                    mesh.Seen[i] = new SeenTexture(source, null, false, 0, 0);
+                    changed = true;
+                }
+                var texture = SeenTexture.Get(source);
                 if (texture != mesh.Seen[i])
                 {
                     mesh.Seen[i] = texture;
@@ -437,8 +552,27 @@ namespace CodeWalker.Rendering
             return changed || mesh.Shape is { Material: GpuMaterial.TreesLod };
         }
 
+        private static void ForgetSeen(GpuMesh mesh)
+        {
+            foreach (var seen in mesh.Seen)
+            {
+                seen.Texture?.RemoveUser(mesh.Model);
+            }
+            mesh.Seen = [];
+        }
+
         private void Update(GpuModel model)
         {
+            Compare(model);
+            Updated?.Invoke(model);
+        }
+
+        /// <summary>For tests: how often a model was compared with its rows.</summary>
+        internal int Compared { get; private set; }
+
+        private void Compare(GpuModel model)
+        {
+            Compared++;
             var renderable = model.Renderable;
             var eligible = renderable.GpuEligible;
             var index = 0;
@@ -531,6 +665,7 @@ namespace CodeWalker.Rendering
             row.IndexAddress = indices.BufferCore.Address;
             row.IndexSize = (uint)indices.BufferCore.Size;
             row.IndexCount = (uint)geometry.IndexCount;
+            row.Attributes = mesh.Vertices.Offsets;
             row.HasTransform = part.UseTransform ? 1u : 0;
             if (part.UseTransform)
             {
@@ -587,6 +722,7 @@ namespace CodeWalker.Rendering
             if (known && mesh.CastsShadow == casts) // what is not among the draws of the old path cannot cast a shadow there
             {
                 mesh.Shape = GpuShape.Get(family, mesh.Type);
+                mesh.Vertices = mesh.Shape == null ? default : VertexSlots.Get(mesh.Type);
                 mesh.IsDecal = family is ShaderFamily.Decal or ShaderFamily.Alpha or ShaderFamily.Glass;
             }
         }
@@ -625,6 +761,7 @@ namespace CodeWalker.Rendering
 
         private void RemoveTextures(GpuMesh mesh)
         {
+            ForgetSeen(mesh);
             Replace(ref mesh.Texture, null);
             for (var i = 0; i < GeometryTextures.Length; i++)
             {
@@ -650,13 +787,20 @@ namespace CodeWalker.Rendering
             }
             nextItem[item] = instance.FirstItem;
             instance.FirstItem = item;
-            if (++mesh.InstanceCount > mesh.Row.Capacity)
+            mesh.InstanceCount++;
+            Reserve(mesh, mesh.InstanceCount);
+        }
+
+        /// <summary>Makes room for the shadows of a number of entities.</summary>
+        public void Reserve(GpuMesh mesh, int count)
+        {
+            if (count > mesh.Row.Capacity)
             {
                 if (mesh.Row.Capacity > 0)
                 {
                     instanceRanges.Free((int)mesh.Row.FirstInstance, (int)mesh.Row.Capacity);
                 }
-                mesh.Row.Capacity = BitOperations.RoundUpToPowerOf2((uint)Math.Max(4, mesh.InstanceCount));
+                mesh.Row.Capacity = BitOperations.RoundUpToPowerOf2((uint)Math.Max(4, count));
                 mesh.Row.FirstInstance = (uint)instanceRanges.Allocate((int)mesh.Row.Capacity);
                 meshes.Set(mesh.Slot, mesh.Row);
             }
@@ -707,6 +851,7 @@ namespace CodeWalker.Rendering
             {
                 return;
             }
+            Releasing?.Invoke(model);
             model.Released = true;
             foreach (var instance in model.Instances.Values)
             {
@@ -841,7 +986,7 @@ namespace CodeWalker.Rendering
                 RemoveRows(instance);
                 RemoveFromList(instance);
                 model.Instances.Remove(instance.Entity);
-                if (model.Instances.Count == 0)
+                if (model.Instances.Count == 0 && model.Archetypes.Count == 0)
                 {
                     Release(model);
                 }
@@ -850,13 +995,23 @@ namespace CodeWalker.Rendering
 
         // ---- drawing ----
 
+        /// <summary>Brings the tables up to date that hold the world itself.</summary>
+        public void UploadWorld(DeviceContext context)
+        {
+            entities.Upload(context);
+            entityDraws.Upload(context);
+            meshes.Upload(context);
+            constants.Upload(context);
+        }
+
         /// <summary>
-        /// Draws the casters picked in <see cref="Prepare"/> into the cascades. The depth buffer and the raster and depth
-        /// states of the shadow map have to be bound.
+        /// Draws the casters picked in <see cref="Prepare"/> into the cascades, or those that the GPU has picked. The depth
+        /// buffer and the raster and depth states of the shadow map have to be bound.
         /// </summary>
         public void DrawShadows(DeviceContext context, Shadowmap shadowmap, Vector4 wind)
         {
-            if (meshes.Used == 0 || items.Used == 0)
+            var picking = World is { IsPicking: true } ? World : null;
+            if (meshes.Used == 0 || (picking == null && items.Used == 0))
             {
                 DrawnMeshes = 0;
                 return;
@@ -874,9 +1029,13 @@ namespace CodeWalker.Rendering
             Ensure(ref groupCounts, GroupCounters + 2, sizeof(uint));
             context.UpdateRanges(groupCounts!, stackalloc byte[(GroupCounters + 2) * sizeof(uint)], [(0, (GroupCounters + 2) * sizeof(uint))]);
 
-            var constants = WriteFrame(context, shadowmap, wind, visibleStride);
-            var bits = MemoryMarshal.AsBytes(picked.AsSpan());
-            bits.CopyTo(context.AllocateConstants(bits.Length, out var pickedAddress));
+            var constants = WriteFrame(context, shadowmap, wind, visibleStride, picking != null);
+            ulong pickedAddress = 0;
+            if (picking == null)
+            {
+                var bits = MemoryMarshal.AsBytes(picked.AsSpan());
+                bits.CopyTo(context.AllocateConstants(bits.Length, out pickedAddress));
+            }
 
             var indirect = device.Indirect;
             var cull = indirect.GetCompute(cullShader);
@@ -893,22 +1052,29 @@ namespace CodeWalker.Rendering
             try
             {
                 // which instances are visible
-                list.SetComputeRootSignature(indirect.Root);
+                picking?.CullShadows(context, list, shadowmap, counts!, visible!);
+                list.SetComputeRootSignature(indirect.ComputeRoot);
                 list.SetComputeRootConstantBufferView(IndirectCommands.FrameConstants, constants);
                 RequireTables(context);
                 list.SetComputeRootShaderResourceView(IndirectCommands.FirstResource, entities.Buffer.BufferCore.Address);
                 list.SetComputeRootShaderResourceView(IndirectCommands.FirstResource + 1, items.Buffer.BufferCore.Address);
                 list.SetComputeRootShaderResourceView(IndirectCommands.FirstResource + 2, meshes.Buffer.BufferCore.Address);
-                list.SetComputeRootShaderResourceView(IndirectCommands.FirstResource + 4, pickedAddress);
+                if (picking == null)
+                {
+                    list.SetComputeRootShaderResourceView(IndirectCommands.FirstResource + 4, pickedAddress);
+                }
                 list.SetComputeRootUnorderedAccessView(IndirectCommands.FirstUnordered, counts!.BufferCore.Address);
                 list.SetComputeRootUnorderedAccessView(IndirectCommands.FirstUnordered + 1, visible!.BufferCore.Address);
                 list.SetComputeRootUnorderedAccessView(IndirectCommands.FirstUnordered + 2, commands!.BufferCore.Address);
                 list.SetComputeRootUnorderedAccessView(IndirectCommands.FirstUnordered + 3, groupCounts!.BufferCore.Address);
-                context.RequireState(counts, D12.ResourceStates.UnorderedAccess);
-                context.RequireState(visible, D12.ResourceStates.UnorderedAccess);
-                context.States.Flush();
-                list.SetPipelineState(cull);
-                list.Dispatch((uint)(items.Count + 63) / 64, 1, 1);
+                if (picking == null)
+                {
+                    context.RequireState(counts, D12.ResourceStates.UnorderedAccess);
+                    context.RequireState(visible, D12.ResourceStates.UnorderedAccess);
+                    context.States.Flush();
+                    list.SetPipelineState(cull);
+                    list.Dispatch((uint)(items.Count + 63) / 64, 1, 1);
+                }
 
                 // what to draw for them
                 context.RequireState(counts, D12.ResourceStates.UnorderedAccess);
@@ -922,7 +1088,7 @@ namespace CodeWalker.Rendering
                 context.RequireState(commands, D12.ResourceStates.IndirectArgument);
                 context.RequireState(groupCounts, D12.ResourceStates.IndirectArgument);
                 context.SetDepthTarget();
-                list.SetGraphicsRootSignature(indirect.Root);
+                list.SetGraphicsRootSignature(indirect.DrawRoot);
                 list.SetGraphicsRootConstantBufferView(IndirectCommands.FrameConstants, constants);
                 list.SetGraphicsRootShaderResourceView(IndirectCommands.FirstResource, entities.Buffer.BufferCore.Address);
                 list.SetGraphicsRootShaderResourceView(IndirectCommands.FirstResource + 2, meshes.Buffer.BufferCore.Address);
@@ -973,7 +1139,8 @@ namespace CodeWalker.Rendering
                 context.Rasterizer.Current!, context.OutputMerger.DepthStencil!, depth);
         }
 
-        private ulong WriteFrame(DeviceContext context, Shadowmap shadowmap, Vector4 wind, int visibleStride)
+        /// <param name="corrected">The GPU will correct the depth of the cascades.</param>
+        private ulong WriteFrame(DeviceContext context, Shadowmap shadowmap, Vector4 wind, int visibleStride, bool corrected)
         {
             var row = new FrameRow
             {
@@ -1002,6 +1169,11 @@ namespace CodeWalker.Rendering
                 row.Groups[group] = new SharpDX.Int4(first, groupMeshes[group], 0, 0);
                 first += groupMeshes[group];
             }
+            if (corrected)
+            {
+                shadowmap.UseGpuConstants(context, device, row, wind);
+                return shadowmap.ConstantsAddress;
+            }
             var bytes = MemoryMarshal.AsBytes(new ReadOnlySpan<FrameRow>(in row));
             // The shaders index the cascades and groups. For threads that have ended already, WARP still reads with whatever
             // is left in the index, anywhere in the most a constant buffer can hold, and loses the device where no memory is.
@@ -1011,14 +1183,19 @@ namespace CodeWalker.Rendering
 
         private void Ensure(ref Buffer? buffer, int count, int stride)
         {
-            var size = checked(count * stride);
-            if (buffer?.Description.SizeInBytes == size)
+            if (buffer?.Description.SizeInBytes == checked(count * stride))
             {
                 return;
             }
             buffer?.Dispose();
             buffer = null;
-            buffer = new Buffer(device, size, ResourceUsage.Default, BindFlags.UnorderedAccess | BindFlags.ShaderResource, CpuAccessFlags.None, ResourceOptionFlags.BufferStructured, stride);
+            buffer = CreateTable(device, count, stride);
+        }
+
+        internal static Buffer CreateTable(Device device, int count, int stride)
+        {
+            return new Buffer(device, checked(count * stride), ResourceUsage.Default, BindFlags.UnorderedAccess | BindFlags.ShaderResource, CpuAccessFlags.None,
+                ResourceOptionFlags.BufferStructured, stride);
         }
 
         public void Dispose()
@@ -1028,6 +1205,7 @@ namespace CodeWalker.Rendering
                 return;
             }
             disposed = true;
+            World?.Dispose();
             foreach (var model in models)
             {
                 if (model.Renderable.GpuModel == model)
@@ -1036,9 +1214,13 @@ namespace CodeWalker.Rendering
                 }
                 foreach (var mesh in model.Meshes)
                 {
-                    if (mesh?.Geometry.GpuMesh == mesh && mesh != null)
+                    if (mesh != null)
                     {
-                        mesh.Geometry.GpuMesh = null;
+                        ForgetSeen(mesh);
+                        if (mesh.Geometry.GpuMesh == mesh)
+                        {
+                            mesh.Geometry.GpuMesh = null;
+                        }
                     }
                 }
             }

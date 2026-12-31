@@ -44,7 +44,15 @@ namespace CodeWalker.GameFiles
         private Dictionary<GameFileCacheKey, GameFile> projectFiles = new(); //for cache files loaded in project window: ydr,ydd,ytd,yft
         private int projectTextureVersion;
         public int ProjectTextureVersion => Volatile.Read(ref projectTextureVersion);
+        private int projectFilesVersion;
+        /// <summary>Changes when a project gets another file, or loses one.</summary>
+        public int ProjectFilesVersion => Volatile.Read(ref projectFilesVersion);
+        /// <summary>Seconds after which a file goes that nobody has asked for.</summary>
+        public double CacheTime => mainCache.CacheTime;
         private Dictionary<uint, Archetype> projectArchetypes = new(); //used to override archetypes in world view with project ones
+        private int archetypesVersion;
+        /// <summary>Changes whenever <see cref="GetArchetype"/> may have another answer than before.</summary>
+        public int ArchetypesVersion => Volatile.Read(ref archetypesVersion);
 
 
 
@@ -1775,6 +1783,7 @@ namespace CodeWalker.GameFiles
             YtypDict = new Dictionary<uint, YtypFile>(512);
             archetypesLoaded = false;
             archetypeDict.Clear();
+            Interlocked.Increment(ref archetypesVersion);
 
             if (!LoadArchetypes) return;
             List<RpfFile> rpfs;
@@ -1855,6 +1864,7 @@ namespace CodeWalker.GameFiles
             }
 
             archetypesLoaded = true;
+            Interlocked.Increment(ref archetypesVersion);
         }
 
         private void AddYtypToDictionary(RpfEntry entry)
@@ -1883,6 +1893,7 @@ namespace CodeWalker.GameFiles
                     if (hash == 0) continue;
                     archetypeDict[hash] = arch;
                 }
+                Interlocked.Increment(ref archetypesVersion);
             }
         }
 
@@ -2485,6 +2496,7 @@ namespace CodeWalker.GameFiles
             lock (requestSyncRoot)
             {
                 projectFiles[key] = f;
+                Interlocked.Increment(ref projectFilesVersion);
                 if (f is YtdFile) Interlocked.Increment(ref projectTextureVersion);
             }
         }
@@ -2496,7 +2508,14 @@ namespace CodeWalker.GameFiles
             var key = new GameFileCacheKey(f.RpfFileEntry.ShortNameHash, f.Type);
             lock (requestSyncRoot)
             {
-                if (projectFiles.Remove(key) && f is YtdFile) Interlocked.Increment(ref projectTextureVersion);
+                if (projectFiles.Remove(key))
+                {
+                    Interlocked.Increment(ref projectFilesVersion);
+                    if (f is YtdFile)
+                    {
+                        Interlocked.Increment(ref projectTextureVersion);
+                    }
+                }
             }
         }
         public void ClearProjectFiles()
@@ -2504,6 +2523,7 @@ namespace CodeWalker.GameFiles
             lock (requestSyncRoot)
             {
                 projectFiles.Clear();
+                Interlocked.Increment(ref projectFilesVersion);
                 Interlocked.Increment(ref projectTextureVersion);
             }
         }
@@ -2514,6 +2534,7 @@ namespace CodeWalker.GameFiles
             lock (requestSyncRoot)
             {
                 projectArchetypes[a.Hash] = a;
+                Interlocked.Increment(ref archetypesVersion);
             }
         }
         public void RemoveProjectArchetype(Archetype a)
@@ -2526,6 +2547,7 @@ namespace CodeWalker.GameFiles
                 if (tarch == a)
                 {
                     projectArchetypes.Remove(a.Hash);
+                    Interlocked.Increment(ref archetypesVersion);
                 }
             }
         }
@@ -2534,6 +2556,7 @@ namespace CodeWalker.GameFiles
             lock (requestSyncRoot)
             {
                 projectArchetypes.Clear();
+                Interlocked.Increment(ref archetypesVersion);
             }
         }
 

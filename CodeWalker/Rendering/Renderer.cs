@@ -13,7 +13,7 @@ using System.Threading.Tasks;
 
 namespace CodeWalker.Rendering
 {
-    public class Renderer
+    public partial class Renderer
     {
         private DXForm Form;
         private GameFileCache gameFileCache;
@@ -186,6 +186,7 @@ namespace CodeWalker.Rendering
                 gameFileCache = GameFileCacheFactory.Create();
             }
             renderableCache = new RenderableCache();
+            renderableCache.SetUses(IsShownByGpu, IsShownByGpu);
 
             var s = Settings.Default;
             camera = new Camera(s.CameraSmoothing, s.CameraSensitivity / DpiScale, s.CameraFieldOfView);
@@ -222,17 +223,15 @@ namespace CodeWalker.Rendering
                     SortChildren(child);
                 }
             }
-            var roots = Sorted(LodManager.RootEntities.Keys).ToArray();
+            var roots = Sorted(LodManager.RootEntities).ToArray();
             LodManager.RootEntities.Clear();
             foreach (var root in roots)
             {
-                LodManager.RootEntities[root] = root;
+                LodManager.RootEntities.Add(root);
                 SortChildren(root);
             }
-            foreach (var bucket in shaders.RenderBuckets)
-            {
-                bucket.RemoveBatches();
-            }
+            LodManager.Tree?.Rebuild(LodManager);
+            shaders.RemoveBatches();
         }
 
         public bool Init()
@@ -391,6 +390,7 @@ namespace CodeWalker.Rendering
 
             RenderedDrawables.Clear();
             RenderedBoundComps.Clear();
+            PickedOnGpu = false; //until it does so again
 
             renderskeletonlist.Clear();
 
@@ -2242,6 +2242,7 @@ namespace CodeWalker.Rendering
             RequiredParents.Clear();
             RenderEntities.Clear();
             entitiesOutOfView.Clear();
+            parentPlaces.Clear();
             entityInView = false;
 
             foreach (var ymap in renderworldVisibleYmapDict.Values)
@@ -2260,11 +2261,36 @@ namespace CodeWalker.Rendering
             LodManager.ShowScriptedYmaps = ShowScriptedYmaps;
             LodManager.LODLightsEnabled = renderlodlights;
             LodManager.HDLightsEnabled = renderlights;
-            LodManager.Update(renderworldVisibleYmapDict, camera, currentElapsedTime);
+            BeginWorld();
+            LodManager.UpdateHierarchy(renderworldVisibleYmapDict, camera);
+            if (!TryPickOnGpu(spaceEnts))
+            {
+                PickWorld(spaceEnts);
+            }
+            EndWorld();
 
+            RenderWorldYmapExtras();
+
+            RenderWorldParticleFx();
+        }
+
+        private void InvalidateLodLights()
+        {
             foreach (var updatelodlights in LodManager.UpdateLodLights)
             {
                 renderableCache.InvalidateImmediate(updatelodlights);
+            }
+        }
+
+        /// <summary>Picks what is drawn of the world, and hands it on. The GPU does the same in GpuWorldPickCS.</summary>
+        /// <param name="again">The rest of the frame was done, and only the geometries are missing that the GPU was to draw.</param>
+        private void PickWorld(IEnumerable<Entity>? spaceEnts, bool again = false)
+        {
+            LodManager.FindVisible();
+            if (!again)
+            {
+                LodManager.UpdateLights();
+                InvalidateLodLights();
             }
             FrameBenchmark.Lap(FramePhase.LodUpdate);
 
@@ -2322,6 +2348,7 @@ namespace CodeWalker.Rendering
                                 {
                                     RenderEntities.Add(pent);
                                     entitiesOutOfView.Add(pent);
+                                    parentPlaces[pent] = ent;
                                 }
                             }
                             parentRef = rndbl;
@@ -2362,6 +2389,12 @@ namespace CodeWalker.Rendering
                     }
                 }
 
+                if (!again)
+                {
+                    PrefetchVisible();
+                }
+                AddBatches();
+
                 for (int i = 0; i < RenderEntities.Count; i++)
                 {
                     var ent = RenderEntities[i];
@@ -2377,23 +2410,19 @@ namespace CodeWalker.Rendering
                         if (HideEntities.ContainsKey(ent.EntityHash)) continue; //don't render hidden entities!
 
                         entityInView = !MapViewEnabled && !camera.IsMapView && !camera.IsOrthographic && !entitiesOutOfView.Contains(ent);
+                        if (again)
+                        {
+                            shaders.WorldKey = GetWorldKey(ent);
+                        }
                         RenderArchetype(ent.Archetype, ent, rent.Renderable, false);
                     }
                 }
                 entityInView = false;
             }
-
-
-
-            // Visible requests have priority. Rotate bounded speculative requests so a
-            // large scene cannot submit its entire next LOD level in one frame.
-            // It stays at 32 at high fps, and grows at low fps so nothing expires between turns.
-            var prefetch = LodManager.PrefetchEntities;
-            int requestCount = PrefetchRequestCount(prefetch.Count, frameSeconds, renderableCache.CacheTime);
-            for (int i = 0; i < requestCount; i++)
+            else if (!again)
             {
-                streamingPrefetchCursor %= prefetch.Count;
-                GetArchetypeRenderable(prefetch[streamingPrefetchCursor++].Archetype);
+                PrefetchVisible();
+                AddBatches();
             }
 
             for (int i = 0; i < ents.Count; i++) //make sure to remove the renderable references to avoid hogging memory
@@ -2413,25 +2442,44 @@ namespace CodeWalker.Rendering
             }
 
 
-            // Do not retain archetypes after they leave the streaming area.
-            expiredPendingRenders.Clear();
-            foreach (var arch in pendingArchetypeRenders.Keys)
-            {
-                if (!ArchetypeRenderables.ContainsKey(arch)) expiredPendingRenders.Add(arch);
-            }
-            foreach (var arch in expiredPendingRenders) pendingArchetypeRenders.Remove(arch);
-            expiredPendingRenders.Clear();
-            FrameBenchmark.Entities = RenderEntities.Count;
-            FrameBenchmark.Lap(FramePhase.EntitySubmit);
-
-            RenderWorldYmapExtras();
-
-            RenderWorldParticleFx();
-
             for (int i = 0; i < renderworldentities.Count; i++)
             {
                 renderworldentities[i].LodManagerRenderable = null;
             }
+            FrameBenchmark.Entities = RenderEntities.Count;
+            FrameBenchmark.Lap(FramePhase.EntitySubmit);
+        }
+
+        // Visible requests have priority. Rotate bounded speculative requests so a
+        // large scene cannot submit its entire next LOD level in one frame.
+        // It stays at 32 at high fps, and grows at low fps so nothing expires between turns.
+        private void PrefetchVisible()
+        {
+            var prefetch = LodManager.PrefetchEntities;
+            int requestCount = PrefetchRequestCount(prefetch.Count, frameSeconds, renderableCache.CacheTime);
+            for (int i = 0; i < requestCount; i++)
+            {
+                streamingPrefetchCursor %= prefetch.Count;
+                GetArchetypeRenderable(prefetch[streamingPrefetchCursor++].Archetype);
+            }
+        }
+
+        private void ForgetPendingRenders()
+        {
+            // Do not retain archetypes after they leave the streaming area.
+            expiredPendingRenders.Clear();
+            foreach (var arch in pendingArchetypeRenders.Keys)
+            {
+                if (!ArchetypeRenderables.ContainsKey(arch))
+                {
+                    expiredPendingRenders.Add(arch);
+                }
+            }
+            foreach (var arch in expiredPendingRenders)
+            {
+                pendingArchetypeRenders.Remove(arch);
+            }
+            expiredPendingRenders.Clear();
         }
 
 
@@ -3051,9 +3099,6 @@ namespace CodeWalker.Rendering
             var arch = ent.Archetype;
             if (arch == null) return false;
 
-            bool isshadowproxy = false;
-            bool isreflproxy = false;
-            uint archflags = arch._BaseArchetypeDef.flags;
             if (arch.Type == MetaName.CTimeArchetypeDef)
             {
                 if (!(rendertimedents && (rendertimedentsalways || arch.IsActive(timeofday)))) return false;
@@ -3063,6 +3108,15 @@ namespace CodeWalker.Rendering
             //{
             //    archflags = arch._BaseArchetypeDef.flags;
             //}
+            return renderproxies || !IsProxy(ent, arch); //filter out proxy entities...
+        }
+
+        /// <summary>Whether an entity is only there for shadows or reflections.</summary>
+        internal static bool IsProxy(YmapEntityDef ent, Archetype arch)
+        {
+            bool isshadowproxy = false;
+            bool isreflproxy = false;
+            uint archflags = arch._BaseArchetypeDef.flags;
             ////switch (archflags)
             ////{
             ////    //case 8192:  //8192: is YTYP no shadow rendering  - CP
@@ -3092,11 +3146,7 @@ namespace CodeWalker.Rendering
                     //nonproxy is:  //000000000110000000000000001000   (1572872)
                     //              //000000000110000000000000000000
             }
-            if (isshadowproxy || isreflproxy)
-            {
-                return renderproxies; //filter out proxy entities...
-            }
-            return true;
+            return isshadowproxy || isreflproxy;
         }
         private bool RenderIsModelFinalRender(RenderableModel model)
         {
@@ -3144,8 +3194,9 @@ namespace CodeWalker.Rendering
                 var drawable = gameFileCache.TryGetDrawable(arch);
                 rndbl = TryGetRenderable(arch, drawable);
                 ArchetypeRenderables[arch] = rndbl;
+                AddFound(arch, IsReady(rndbl) ? rndbl : null);
             }
-            if ((rndbl != null) && rndbl.IsLoaded && (rndbl.AllTexturesLoaded || !waitforchildrentoload))
+            if (IsReady(rndbl))
             {
                 pendingArchetypeRenders.Remove(arch);
                 return rndbl;
@@ -3758,7 +3809,7 @@ namespace CodeWalker.Rendering
 
             float dist = bscent.Length();
 
-            if (boundsmode == BoundsShaderMode.Sphere)
+            if (boundsmode == BoundsShaderMode.Sphere && !geometryOnly)
             {
                 if ((bsrad < renderboundsmaxrad) && (dist < renderboundsmaxdist))
                 {
@@ -3768,7 +3819,7 @@ namespace CodeWalker.Rendering
                     BoundingSpheres.Add(ms);
                 }
             }
-            if (boundsmode == BoundsShaderMode.Box)
+            if (boundsmode == BoundsShaderMode.Box && !geometryOnly)
             {
                 if ((dist < renderboundsmaxdist))
                 {
@@ -3815,6 +3866,11 @@ namespace CodeWalker.Rendering
                         rndbl = TryGetRenderable(arche, frag.DrawableCloth);
                         if (rndbl != null)
                         {
+                            withoutParts = false; //those are of the main model
+                            if (shaders.WorldKey is not (GpuWorld.KeyBefore or GpuWorld.KeyAfter))
+                            {
+                                shaders.WorldKey++;
+                            }
                             bool res2 = RenderRenderable(rndbl, arche, entity);
                             res = res || res2;
                         }
@@ -3876,7 +3932,7 @@ namespace CodeWalker.Rendering
             if (rndbl == null || !rndbl.IsLoaded) return false;
 
 
-            if (RenderedDrawablesListEnable) //for later hit tests
+            if (RenderedDrawablesListEnable && !geometryOnly) //for later hit tests
             {
                 var rd = new RenderedDrawable();
                 rd.Drawable = rndbl.Key;
@@ -3908,7 +3964,8 @@ namespace CodeWalker.Rendering
                 bbmax = entity.BBMax;
                 bscen = entity.BSCenter;
                 camrel += position;
-                distance = entity.Distance;
+                //worked out here, as LodManager only writes entity.Distance where it needs one to choose a LOD
+                distance = MapViewEnabled ? (camera.OrthographicSize / MapViewDetail) : camrel.Length();
             }
             else
             {
@@ -3925,18 +3982,18 @@ namespace CodeWalker.Rendering
 
 
 
-            if (rndbl.HasAnims)
+            if (rndbl.HasAnims && !geometryOnly)
             {
                 rndbl.UpdateAnims(currentRealTime);
             }
-            if (rndbl.Cloth != null)
+            if (rndbl.Cloth != null && !geometryOnly)
             {
                 rndbl.Cloth.Update(currentRealTime);
             }
 
 
 
-            if ((rendercollisionmeshes || (SelectionMode == MapSelectionMode.Collision)) && rendercollisionmeshlayerdrawable)
+            if (RendersDrawableBounds && !geometryOnly)
             {
                 if ((entity == null) || ((entity._CEntityDef.flags & 4) == 0)) //skip if entity embedded collisions disabled
                 {
@@ -3960,12 +4017,12 @@ namespace CodeWalker.Rendering
                     }
                 }
             }
-            if (renderskeletons && rndbl.HasSkeleton)
+            if (renderskeletons && rndbl.HasSkeleton && !geometryOnly)
             {
                 RenderSkeleton(rndbl, entity);
             }
 
-            if (renderlights && shaders.deferred && (rndbl.Lights != null))
+            if (renderlights && shaders.deferred && (rndbl.Lights != null) && !geometryOnly)
             {
                 entity?.EnsureLights(rndbl.Key);
 
@@ -4069,6 +4126,9 @@ namespace CodeWalker.Rendering
                             if (geom.disableRendering)
                             { continue; } //filter out certain geometries like certain hair parts that shouldn't render by default
                         }
+
+                        if (withoutParts && (geom.GpuMesh is { IsPart: true }))
+                        { continue; } //the GPU draws it if it is in view
 
                         rginst.Geom = geom;
 
@@ -4788,7 +4848,11 @@ namespace CodeWalker.Rendering
                             //}
 
 
-                            geom.RenderableTextures[i] = rdtex;
+                            if (geom.RenderableTextures[i] != rdtex)
+                            {
+                                geom.RenderableTextures[i] = rdtex;
+                                geom.Changed();
+                            }
 
 
 
@@ -4827,7 +4891,11 @@ namespace CodeWalker.Rendering
                                     rhdtex = renderableCache.GetRenderableTexture(hdtex, geom.RenderableTexturesHD[i]);
                                 }
                             }
-                            geom.RenderableTexturesHD[i] = rhdtex;
+                            if (geom.RenderableTexturesHD[i] != rhdtex)
+                            {
+                                geom.RenderableTexturesHD[i] = rhdtex;
+                                geom.Changed();
+                            }
 
                         }
                     }
@@ -4951,7 +5019,25 @@ namespace CodeWalker.Rendering
         public Dictionary<MetaHash, YmapFile> CurrentYmaps = new Dictionary<MetaHash, YmapFile>();
         private List<MetaHash> RemoveYmaps = new List<MetaHash>();
         private HashSet<YmapFile> RemoveYmapsSet = new HashSet<YmapFile>();
-        public Dictionary<YmapEntityDef, YmapEntityDef> RootEntities = new Dictionary<YmapEntityDef, YmapEntityDef>();
+        public RootEntities RootEntities { get; } = new();
+        private readonly List<YmapFile> addedYmaps = new();
+        private readonly List<YmapEntityDef> addedRoots = new();
+
+        /// <summary>The same hierarchy for the GPU, or null if there is none.</summary>
+        internal WorldTree? Tree
+        {
+            get => tree;
+            set
+            {
+                if (tree != value)
+                {
+                    tree = value;
+                    tree?.Rebuild(this);
+                }
+            }
+        }
+        private WorldTree? tree;
+
         public List<YmapEntityDef> VisibleLeaves = new List<YmapEntityDef>();
         public List<YmapEntityDef> PrefetchEntities { get; } = new();
         private readonly HashSet<YmapEntityDef> prefetchSet = new();
@@ -4962,6 +5048,14 @@ namespace CodeWalker.Rendering
         public HashSet<YmapLODLights> UpdateLodLights = new HashSet<YmapLODLights>();
 
         public void Update(Dictionary<MetaHash, YmapFile> ymaps, Camera camera, float elapsed)
+        {
+            UpdateHierarchy(ymaps, camera);
+            FindVisible();
+            UpdateLights();
+        }
+
+        /// <summary>Adds and removes the entities of ymaps that came or went.</summary>
+        internal void UpdateHierarchy(Dictionary<MetaHash, YmapFile> ymaps, Camera camera)
         {
             Camera = camera;
             Position = camera.Position;
@@ -5009,6 +5103,7 @@ namespace CodeWalker.Rendering
                     {
                         var ent = remEnts[i];
                         RootEntities.Remove(ent);
+                        tree?.Remove(ent);
                         ent.LodManagerChildren?.Clear();
                         ent.LodManagerChildren = null;
                         ent.LodManagerRenderable = null;
@@ -5067,9 +5162,10 @@ namespace CodeWalker.Rendering
                             }
                             else
                             {
-                                RootEntities[ent] = ent;
+                                RootEntities.Add(ent);
                             }
                         }
+                        addedYmaps.Add(ymap);
                     }
                     var addLodLights = ymap.LODLights?.LodLights;
                     if (addLodLights != null)
@@ -5084,13 +5180,34 @@ namespace CodeWalker.Rendering
             }
 
 
-            VisibleLeaves.Clear();
-            PrefetchEntities.Clear();
-            prefetchSet.Clear();
-            VisibleLights.Clear();
-            foreach (var kvp in RootEntities)
+            if (tree != null)
             {
-                var ent = kvp.Key;
+                // when all children are known, as those of an entity can come from several ymaps
+                addedRoots.Clear();
+                foreach (var ymap in addedYmaps)
+                {
+                    addedRoots.AddRange(ymap.AllEntities!.Where(ent => ent.Parent == null));
+                }
+                tree.AddRoots(addedRoots, RootEntities);
+                addedRoots.Clear();
+                foreach (var ymap in addedYmaps)
+                {
+                    foreach (var ent in ymap.AllEntities!)
+                    {
+                        tree.Add(ent);
+                    }
+                }
+                tree.EndUpdate(this);
+            }
+            addedYmaps.Clear();
+        }
+
+        /// <summary>Picks what is shown, by looking at all entities near the camera.</summary>
+        internal void FindVisible()
+        {
+            ForgetVisible();
+            foreach (var ent in RootEntities)
+            {
                 if (EntityVisibleAtMaxLodLevel(ent))
                 {
                     ent.Distance = MapViewEnabled ? MapViewDist : (ent.Position - Position).Length();
@@ -5100,7 +5217,20 @@ namespace CodeWalker.Rendering
                     }
                 }
             }
+        }
 
+        /// <summary>Instead of <see cref="FindVisible"/>, if somebody else does that.</summary>
+        internal void ForgetVisible()
+        {
+            VisibleLeaves.Clear();
+            PrefetchEntities.Clear();
+            prefetchSet.Clear();
+            VisibleLights.Clear();
+        }
+
+        /// <summary>Finds out which LOD lights go on or off, from <see cref="VisibleLights"/>.</summary>
+        internal void UpdateLights()
+        {
             UpdateLodLights.Clear();
             foreach (var light in VisibleLights)
             {
@@ -5156,7 +5286,7 @@ namespace CodeWalker.Rendering
                         if (EntityChildrenVisibleAtMaxLodLevel(ent) && ent.LodManagerChildren is { } children)
                         {
                             float threshold = ent.ChildLodDist * LodDistMult;
-                            bool near = ent.Distance <= threshold + Math.Min(100, Math.Max(10, threshold * 0.2f));
+                            bool near = (ent.Position - Position).Length() <= threshold + Math.Min(100, Math.Max(10, threshold * 0.2f));
                             foreach (var child in children)
                             {
                                 float childThreshold = child.LodDist * LodDistMult;
@@ -5189,6 +5319,42 @@ namespace CodeWalker.Rendering
         {
             //get the children list for this entity, if all the hcildren are available, and they are within range
             if (!EntityChildrenVisibleAtMaxLodLevel(ent)) return null;
+            var clist = ent.LodManagerChildren;
+            CheckChildren(ent);
+
+            // An empty list is left behind when the last streamed child is removed.
+            // It cannot replace the parent, even when numChildren is zero in the map.
+            if ((clist is { Count: > 0 }) && (clist.Count >= ent._CEntityDef.numChildren))
+            {
+                if (ent.Parent != null)//already calculated root entities distance
+                {
+                    ent.Distance = MapViewEnabled ? MapViewDist : (ent.Position - Position).Length();
+                }
+                if (ent.Distance <= (ent.ChildLodDist * LodDistMult))
+                {
+                    return clist;
+                }
+                else
+                {
+                    var cnode = clist.First;
+                    while (cnode != null)
+                    {
+                        var child = cnode.Value;
+                        child.Distance = MapViewEnabled ? MapViewDist : (child.Position - Position).Length();
+                        if (child.Distance <= (child.LodDist * LodDistMult))
+                        {
+                            return clist;
+                        }
+                        cnode = cnode.Next;
+                    }
+                }
+            }
+            return null;
+        }
+
+        /// <summary>Reports an entity whose children should be shown and do not arrive.</summary>
+        private void CheckChildren(YmapEntityDef ent)
+        {
             var clist = ent.LodManagerChildren;
 
             //A LOD entity only steps aside once every one of its children has registered, so a single child
@@ -5228,36 +5394,100 @@ namespace CodeWalker.Rendering
                         + (kids.Count > 0 ? string.Join(", ", kids) : "NONE"));
                 }
             }
+        }
 
-            // An empty list is left behind when the last streamed child is removed.
-            // It cannot replace the parent, even when numChildren is zero in the map.
-            if ((clist is { Count: > 0 }) && (clist.Count >= ent._CEntityDef.numChildren))
+        // The same rules for a single entity, without looking at others. GpuWorldPickCS has them as well.
+
+        internal float GetDistance(YmapEntityDef ent)
+        {
+            return MapViewEnabled ? MapViewDist : (ent.Position - Position).Length();
+        }
+
+        /// <summary>Whether something of a root can be shown.</summary>
+        internal bool IsIn(YmapEntityDef root)
+        {
+            return EntityVisibleAtMaxLodLevel(root) && (GetDistance(root) <= (root.LodDist * LodDistMult));
+        }
+
+        /// <summary>Whether the children are shown instead of the entity.</summary>
+        internal bool IsOpen(YmapEntityDef ent)
+        {
+            if (!EntityChildrenVisibleAtMaxLodLevel(ent) || (ent.LodManagerChildren is not { Count: > 0 } children) || (children.Count < ent._CEntityDef.numChildren))
             {
-                if (ent.Parent != null)//already calculated root entities distance
+                return false;
+            }
+            if (GetDistance(ent) <= (ent.ChildLodDist * LodDistMult))
+            {
+                return true;
+            }
+            foreach (var child in children)
+            {
+                if (GetDistance(child) <= (child.LodDist * LodDistMult))
                 {
-                    ent.Distance = MapViewEnabled ? MapViewDist : (ent.Position - Position).Length();
+                    return true;
                 }
-                if (ent.Distance <= (ent.ChildLodDist * LodDistMult))
+            }
+            return false;
+        }
+
+        /// <summary>Whether all above the entity show their children.</summary>
+        internal bool IsReached(YmapEntityDef ent)
+        {
+            for (; ent.Parent is { } parent; ent = parent)
+            {
+                if (!IsOpen(parent))
                 {
-                    return clist;
+                    return false;
+                }
+            }
+            return IsIn(ent);
+        }
+
+        internal bool IsInView(YmapEntityDef ent)
+        {
+            return EntityVisible(ent);
+        }
+
+        /// <summary>Bits for the levels of which something can be shown, and for those of which the children can be.</summary>
+        internal (uint Roots, uint Children) GetLevels()
+        {
+            uint roots = 0;
+            uint children = 0;
+            for (var i = 0; i < 16; i++)
+            {
+                levelProbe._CEntityDef.lodLevel = (rage__eLodType)i;
+                roots |= EntityVisibleAtMaxLodLevel(levelProbe) ? 1u << i : 0;
+                children |= EntityChildrenVisibleAtMaxLodLevel(levelProbe) ? 1u << i : 0;
+            }
+            return (roots, children);
+        }
+        private readonly YmapEntityDef levelProbe = new();
+
+        /// <summary>Looks at some of the entities that lack children, when nobody walks past all of them.</summary>
+        internal void CheckIncomplete(List<SceneNode> incomplete, int count)
+        {
+            foreach (var ent in lodChildPending.Keys) //that are not in the list any more
+            {
+                if ((ent.LodManagerChildren?.Count ?? 0) >= ent._CEntityDef.numChildren)
+                {
+                    lodChildPending.Remove(ent);
+                }
+            }
+            for (count = Math.Min(count, incomplete.Count); count > 0; count--)
+            {
+                nextIncomplete %= incomplete.Count;
+                var ent = incomplete[nextIncomplete++].Entity;
+                if (EntityChildrenVisibleAtMaxLodLevel(ent) && IsReached(ent))
+                {
+                    CheckChildren(ent);
                 }
                 else
                 {
-                    var cnode = clist.First;
-                    while (cnode != null)
-                    {
-                        var child = cnode.Value;
-                        child.Distance = MapViewEnabled ? MapViewDist : (child.Position - Position).Length();
-                        if (child.Distance <= (child.LodDist * LodDistMult))
-                        {
-                            return clist;
-                        }
-                        cnode = cnode.Next;
-                    }
+                    lodChildPending.Remove(ent);
                 }
             }
-            return null;
         }
+        private int nextIncomplete;
 
         private bool EntityVisible(YmapEntityDef ent)
         {
@@ -5278,7 +5508,7 @@ namespace CodeWalker.Rendering
             {
                 return true;
             }
-            return (ent.Lights != null) && cam.ViewFrustum.ContainsAABBNoClip(ref ent.LightsBBCenter, ref ent.LightsBBExtent);
+            return ent.HasLights && cam.ViewFrustum.ContainsAABBNoClip(ref ent.LightsBBCenter, ref ent.LightsBBExtent);
         }
         private bool EntityVisibleAtMaxLodLevel(YmapEntityDef ent)
         {

@@ -3105,7 +3105,22 @@ namespace CodeWalker.GameFiles
         public AABB_s AABB { get; set; }//read/written by parent model
 
 
-        public bool UpdateRenderableParameters = false; //used by model material editor...
+        private volatile bool updateRenderableParameters;
+        public bool UpdateRenderableParameters //used by model material editor...
+        {
+            get => updateRenderableParameters;
+            set
+            {
+                updateRenderableParameters = value;
+                if (value)
+                {
+                    System.Threading.Interlocked.Increment(ref parameterUpdates);
+                }
+            }
+        }
+        private static int parameterUpdates;
+        /// <summary>Changes when <see cref="UpdateRenderableParameters"/> was set for any geometry.</summary>
+        public static int ParameterUpdates => System.Threading.Volatile.Read(ref parameterUpdates);
 
 
         public override void Read(ResourceDataReader reader, params object[] parameters)

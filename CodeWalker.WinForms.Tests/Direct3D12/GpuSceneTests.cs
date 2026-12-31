@@ -418,10 +418,12 @@ public sealed class GpuSceneTests(ITestOutputHelper output)
         model.Unload();
     }
 
-    [Fact]
-    public void AMeshAndItsMaterialShareARow()
+    [Theory]
+    [AdapterData(TestAdapter.Nvidia)]
+    [AdapterData(TestAdapter.Amd)]
+    public void AMeshAndItsMaterialShareARow(TestAdapter adapter)
     {
-        using var test = new TestDevice(TestAdapter.Warp);
+        using var test = new TestDevice(adapter);
         using var rig = new ShadowRig(test, true, 16);
         var scene = rig.Scene!;
         Assert.Same(scene.Meshes.Slots, scene.Materials.Slots);
@@ -470,10 +472,12 @@ public sealed class GpuSceneTests(ITestOutputHelper output)
         AssertEmpty(test, rig);
     }
 
-    [Fact]
-    public void EntitiesThatAreNotPickedAnyMoreAreForgotten()
+    [Theory]
+    [AdapterData(TestAdapter.Nvidia)]
+    [AdapterData(TestAdapter.Amd)]
+    public void EntitiesThatAreNotPickedAnyMoreAreForgotten(TestAdapter adapter)
     {
-        using var test = new TestDevice(TestAdapter.Warp);
+        using var test = new TestDevice(adapter);
         using var rig = new ShadowRig(test, true);
         var stays = TestModels.Create(test.Device, TestModels.Box(test.Device));
         var goes = TestModels.Create(test.Device, TestModels.Box(test.Device));
@@ -670,6 +674,7 @@ public sealed class GpuSceneTests(ITestOutputHelper output)
             var model = TestModels.Create(test.Device, TestModels.Box(test.Device));
             var world = new List<Placed> { new(model, Vector3.Zero) };
             rig.Draw(world);
+            using var expected = HardwareGuard.ExpectLoss();
             using (var native = test.Device.Native.QueryInterface<D12.ID3D12Device5>())
             {
                 native.RemoveDevice();
@@ -758,7 +763,7 @@ public sealed class GpuSceneTests(ITestOutputHelper output)
     public void OnlyWhatTheCpuFoundInViewIsTestedAgain()
     {
         using var test = new TestDevice(TestAdapter.Warp);
-        var renderer = new Renderer(null!, new GameFileCache(1024 * 1024, 10, "", false, "", false, ""));
+        var renderer = new Renderer(null!, new GameFileCache(1024 * 1024, 10, "", false, "", false, "")) { PicksOnCpu = true };
         renderer.UseGpuScene(_ => { });
         typeof(Renderer).GetMethod("CreateShaders", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(renderer, [test.Device]);
         var camera = renderer.camera;
@@ -781,33 +786,41 @@ public sealed class GpuSceneTests(ITestOutputHelper output)
         };
         var (inside, behind, thrown) = (Create(20), Create(-20), Create(0));
         thrown.BBCenter = new Vector3(0, -500, 0); // nobody keeps this up to date
+        var lamp = Create(-30); // only its light is in view
+        (lamp.Lights, lamp.LightsBBCenter, lamp.LightsBBExtent) = ([new YmapEntityDef.LightInstance()], new Vector3(0, 20, 0), Vector3.One);
         var interior = Create(10);
         interior.LodManagerRenderable = null;
         interior.IsMlo = true;
         interior.MloInstance = (MloInstanceData)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(MloInstanceData));
-        interior.MloInstance.Entities = [inside, behind];
+        interior.MloInstance.Entities = [inside, behind, lamp];
         var ymap = new YmapFile { AllEntities = [interior], RootEntities = [interior], HasChanged = true };
         var bullet = new Entity { EntityDef = thrown };
 
         uint?[] Draw()
         {
-            (inside.LodManagerRenderable, behind.LodManagerRenderable, thrown.LodManagerRenderable) = (model, model, model);
+            YmapEntityDef[] entities = [inside, behind, lamp, thrown];
+            foreach (var entity in entities)
+            {
+                entity.LodManagerRenderable = model;
+            }
             renderer.shaders.BeginGpuScene();
             renderer.RenderWorld(new Dictionary<MetaHash, YmapFile> { [1] = ymap }, [bullet]);
             var instances = model.GpuModel?.Instances;
-            return [.. new[] { inside, behind, thrown }.Select(entity => instances != null && instances.TryGetValue(entity, out var found) ? found.Draw.Boxes : (uint?)null)];
+            return [.. entities.Select(entity => instances != null && instances.TryGetValue(entity, out var found) ? found.Draw.Boxes : (uint?)null)];
         }
-        Assert.Equal([2u, null, 0u], Draw()); // the renderer looks for lights before it hands the entity on
+        Assert.Equal([1u, null, 2u, 0u], Draw());
         renderer.MapViewEnabled = camera.IsMapView = true; // shows interiors as a whole
-        Assert.Equal([0u, 0u, 0u], Draw());
+        Assert.Equal([0u, 0u, 0u, 0u], Draw());
         renderer.shaders.Dispose();
         model.Unload();
     }
 
-    [Fact]
-    public void ShadowsCanBeTurnedOffAndOn()
+    [Theory]
+    [AdapterData(TestAdapter.Nvidia)]
+    [AdapterData(TestAdapter.Amd)]
+    public void ShadowsCanBeTurnedOffAndOn(TestAdapter adapter)
     {
-        using var test = new TestDevice(TestAdapter.Warp);
+        using var test = new TestDevice(adapter);
         using var rig = new ShadowRig(test, true);
         using var old = new ShadowRig(test, false);
         var model = TestModels.Create(test.Device, TestModels.Box(test.Device));

@@ -16,19 +16,20 @@ namespace CodeWalker.Rendering
     {
         private readonly Device device;
         private readonly int maximum;
-        private readonly SlotAllocator slots;
+        private readonly SlotAllocator? slots;
         private readonly List<int> changed = [];
         private readonly List<(int Offset, int Size)> ranges = [];
         private T[] rows;
         private ulong[] marked;
         private Buffer? buffer;
+        private int placed;
 
-        public SlotAllocator Slots => slots;
+        public SlotAllocator Slots => slots ?? throw new InvalidOperationException("The rows of this table are only placed.");
         public int Capacity => rows.Length;
 
         /// <summary>Rows in use are all below this.</summary>
-        public int Count => slots.HighWater;
-        public int Used => slots.Used;
+        public int Count => slots?.HighWater ?? placed;
+        public int Used => Slots.Used;
         public ReadOnlySpan<T> Rows => rows.AsSpan(0, Count);
         public long MemoryUse => buffer?.Description.SizeInBytes ?? 0;
 
@@ -45,9 +46,23 @@ namespace CodeWalker.Rendering
             marked = new ulong[(capacity + 63) / 64];
         }
 
+        private SceneTable(Device device, int capacity, int maximum)
+        {
+            this.device = device;
+            this.maximum = maximum;
+            rows = new T[capacity];
+            marked = new ulong[(capacity + 63) / 64];
+        }
+
+        /// <summary>A table whose rows somebody else finds places for, see <see cref="Place"/>.</summary>
+        public static SceneTable<T> CreatePlaced(Device device, int capacity, int maximum)
+        {
+            return new SceneTable<T>(device, capacity, maximum);
+        }
+
         public int Add(in T row)
         {
-            var slot = slots.Allocate();
+            var slot = Slots.Allocate();
             if (slot < 0)
             {
                 throw new InvalidOperationException($"The world has more than {maximum} rows for the {typeof(T).Name} table.");
@@ -59,13 +74,23 @@ namespace CodeWalker.Rendering
         /// <summary>Writes a row that may be new.</summary>
         public void Place(int slot, in T row)
         {
-            if (slot >= rows.Length)
+            if (slot >= maximum)
             {
-                Array.Resize(ref rows, (int)Math.Min(maximum, Math.Max(rows.Length * 2L, slot + 1L)));
-                Array.Resize(ref marked, (rows.Length + 63) / 64);
+                throw new InvalidOperationException($"The world has more than {maximum} rows for the {typeof(T).Name} table.");
             }
+            Grow(slot + 1);
+            placed = Math.Max(placed, slot + 1);
             rows[slot] = row;
             Mark(slot);
+        }
+
+        private void Grow(int count)
+        {
+            if (count > rows.Length)
+            {
+                Array.Resize(ref rows, (int)Math.Min(maximum, Math.Max(rows.Length * 2L, count)));
+                Array.Resize(ref marked, (rows.Length + 63) / 64);
+            }
         }
 
         /// <summary>Costs next to nothing when the row is the same as before.</summary>
@@ -82,7 +107,7 @@ namespace CodeWalker.Rendering
         public void Remove(int slot, in T empty)
         {
             Set(slot, empty);
-            slots.Free(slot);
+            Slots.Free(slot);
         }
 
         private void Mark(int slot)
@@ -99,6 +124,7 @@ namespace CodeWalker.Rendering
         /// <summary>Brings the buffer up to date, or replaces it if the table has grown.</summary>
         public void Upload(DeviceContext context)
         {
+            Grow(Count); // others may have taken slots that they share with this table
             var size = Unsafe.SizeOf<T>();
             if (buffer == null || buffer.Description.SizeInBytes != rows.Length * size)
             {

@@ -38,6 +38,23 @@ namespace CodeWalker.Rendering
         Vector3 WorldMin;
         Vector3 WorldMax;
         public Vector3 SceneOrigin;
+        /// <summary>The box around all casters that the CPU knows. Empty if the minimum is above the maximum.</summary>
+        internal Vector3 CasterMin;
+        internal Vector3 CasterMax;
+
+        // If the GPU picks what is drawn, only it knows all casters. It corrects these constants then, which take the place
+        // of those from here until the next update.
+        private const int VarsOffset = 65536; //WARP reads up to 64 KB from any place where an index is used
+        private const int SceneVarsOffset = VarsOffset * 2;
+        private const int SceneVarsSize = 256;
+        private const int ConstantsSize = VarsOffset * 3;
+        private readonly byte[] constants = new byte[SceneVarsOffset + SceneVarsSize * GpuScene.MaximumCascades];
+        private readonly Vector4[] cascadeEdges = new Vector4[GpuScene.MaximumCascades];
+        internal Buffer? GpuConstants { get; private set; }
+        /// <summary>Of what <see cref="GetFinalRenderVars"/> gives, or zero if that is right.</summary>
+        internal ulong VarsAddress { get; private set; }
+        /// <summary>Of the constants for the shadow pass of the GPU scene.</summary>
+        internal ulong ConstantsAddress => GpuConstants!.BufferCore.Address;
         Vector3 SceneCamPos;
         Vector3 SceneMin;
         Vector3 SceneMax;
@@ -152,6 +169,7 @@ namespace CodeWalker.Rendering
             {
                 ShadowVars.Dispose();
             }
+            GpuConstants?.Dispose();
             if (Cascades != null)
             {
                 Cascades.Clear();
@@ -165,6 +183,8 @@ namespace CodeWalker.Rendering
             //items should be potential shadow casters.
 
             RTS.Set(context);
+            VarsAddress = 0;
+            context.SetConstantsSource(ShadowVars.Buffer!, 0);
 
             var ppos = cam.Position;
             var view = cam.ViewMatrix;
@@ -188,6 +208,8 @@ namespace CodeWalker.Rendering
             Vector3 vHMIN = new Vector3(float.MinValue);
             WorldMin = vHMAX;
             WorldMax = vHMIN;
+            CasterMin = vHMAX;
+            CasterMax = vHMIN;
             for (int i = 0; i < items.Count; i++)
             {
                 var inst = items[i].Inst;
@@ -197,6 +219,8 @@ namespace CodeWalker.Rendering
 
                 WorldMin = Vector3.Min(WorldMin, imin);
                 WorldMax = Vector3.Max(WorldMax, imax);
+                CasterMin = Vector3.Min(CasterMin, inst.BBMin);
+                CasterMax = Vector3.Max(CasterMax, inst.BBMax);
             }
             if ((otherMin is { } omin) && (otherMax is { } omax) && (omin.X <= omax.X))
             {
@@ -315,6 +339,8 @@ namespace CodeWalker.Rendering
                 float fFarPlane;
 
 
+                cascadeEdges[iCascadeIndex] = new Vector4(vLightCameraOrthographicMin.X, vLightCameraOrthographicMin.Y, vLightCameraOrthographicMax.X, vLightCameraOrthographicMax.Y);
+
                 // By intersecting the light frustum with the scene AABB we can get a tighter bound on the near and far plane.
                 ComputeNearAndFar(out fNearPlane, out fFarPlane, vLightCameraOrthographicMin, vLightCameraOrthographicMax, vSceneAABBPointsLightSpace);
 
@@ -354,6 +380,62 @@ namespace CodeWalker.Rendering
         public void EndUpdate(DeviceContext context)
         {
             RTS.Reset(context);
+        }
+
+        /// <summary>
+        /// Puts the constants of this update where the GPU can correct them, once it knows all casters.
+        /// </summary>
+        /// <param name="device">Of the context.</param>
+        internal void UseGpuConstants(DeviceContext context, Device device, in FrameRow frame, Vector4 wind)
+        {
+            GpuConstants ??= GpuScene.CreateTable(device, ConstantsSize / sizeof(float), sizeof(float));
+            var row = AsBytes(in frame);
+            row.CopyTo(constants);
+            var vars = AsBytes(in GetFinalRenderVars());
+            vars.CopyTo(constants.AsSpan(VarsOffset));
+            for (var i = 0; i < CascadeCount; i++)
+            {
+                var scene = ShadowShader.GetSceneVars(Cascades[i].Matrix, wind);
+                AsBytes(in scene).CopyTo(constants.AsSpan(SceneVarsOffset + (i * SceneVarsSize)));
+            }
+            context.UpdateRanges(GpuConstants, constants, [(0, row.Length), (VarsOffset, vars.Length), (SceneVarsOffset, SceneVarsSize * CascadeCount)]);
+            VarsAddress = ConstantsAddress + VarsOffset;
+            context.SetConstantsSource(ShadowVars.Buffer!, VarsAddress);
+        }
+
+        /// <summary>What <see cref="ShadowShader"/> reads for a cascade, or zero if the CPU knows it.</summary>
+        internal ulong GetSceneVarsAddress(int cascade)
+        {
+            return VarsAddress == 0 ? 0 : ConstantsAddress + SceneVarsOffset + (ulong)(cascade * SceneVarsSize);
+        }
+
+        /// <summary>What the GPU needs to know to do the same as <see cref="ComputeNearAndFar"/>.</summary>
+        internal RangeRow GetRange()
+        {
+            var result = new RangeRow { LightView = Matrix.Transpose(LightView), SceneOrigin = SceneOrigin, CascadeCount = CascadeCount };
+            FrameRow frame = default;
+            ShadowmapVars vars = default;
+            for (var i = 0; i < CascadeCount; i++)
+            {
+                result.Edges[i] = cascadeEdges[i];
+                const int ThirdColumn = 8;
+                result.Places[i] = new Int4(
+                    (Offset(ref frame, ref frame.Cascades[i]) / sizeof(float)) + ThirdColumn,
+                    ((SceneVarsOffset + (i * SceneVarsSize)) / sizeof(float)) + ThirdColumn,
+                    ((VarsOffset + Offset(ref vars, ref vars.CascadeScales)) / sizeof(float)) + (i * 4) + 2,
+                    ((VarsOffset + Offset(ref vars, ref vars.CascadeOffsets)) / sizeof(float)) + (i * 4) + 2);
+            }
+            return result;
+        }
+
+        private static int Offset<T, TField>(ref T row, ref TField field)
+        {
+            return (int)System.Runtime.CompilerServices.Unsafe.ByteOffset(ref System.Runtime.CompilerServices.Unsafe.As<T, byte>(ref row), ref System.Runtime.CompilerServices.Unsafe.As<TField, byte>(ref field));
+        }
+
+        private static ReadOnlySpan<byte> AsBytes<T>(in T row) where T : struct
+        {
+            return System.Runtime.InteropServices.MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in row));
         }
 
         internal ShaderResourceView DepthView => DepthTextureSRV;

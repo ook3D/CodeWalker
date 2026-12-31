@@ -9,6 +9,7 @@ internal static class StaThread
 {
     public static void Run(Action action)
     {
+        Direct3D12.HardwareGuard.Check(0); // a window may draw
         ExceptionDispatchInfo? failure = null;
         var thread = new Thread(() =>
         {

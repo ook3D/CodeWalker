@@ -260,7 +260,7 @@ namespace CodeWalker.Project.Panels
             {
                 lock (ProjectForm.ProjectSyncRoot)
                 {
-                    CurrentEntity._CEntityDef.archetypeName = new MetaHash(hash);
+                    CurrentEntity.SetArchetypeName(new MetaHash(hash));
 
                     if (CurrentMCEntity != null)
                     {
@@ -314,6 +314,7 @@ namespace CodeWalker.Project.Panels
                 if (CurrentEntity._CEntityDef.flags != flags)
                 {
                     CurrentEntity._CEntityDef.flags = flags;
+                    CurrentEntity.NotifyChanged();
                     if (CurrentMCEntity != null)
                         CurrentMCEntity._Data.flags = flags;
                     ProjectItemChanged();
@@ -351,6 +352,7 @@ namespace CodeWalker.Project.Panels
                 if (CurrentEntity._CEntityDef.flags != flags)
                 {
                     CurrentEntity._CEntityDef.flags = flags;
+                    CurrentEntity.NotifyChanged();
                     if (CurrentMCEntity != null)
                         CurrentMCEntity._Data.flags = flags;
                     ProjectItemChanged();
@@ -516,6 +518,7 @@ namespace CodeWalker.Project.Panels
                 if (CurrentEntity._CEntityDef.lodDist != lodDist)
                 {
                     CurrentEntity._CEntityDef.lodDist = lodDist;
+                    CurrentEntity.NotifyChanged();
                     if (CurrentMCEntity != null)
                         CurrentMCEntity._Data.lodDist = lodDist;
                     ProjectItemChanged();
@@ -534,6 +537,7 @@ namespace CodeWalker.Project.Panels
                 if (CurrentEntity._CEntityDef.childLodDist != childLodDist)
                 {
                     CurrentEntity._CEntityDef.childLodDist = childLodDist;
+                    CurrentEntity.NotifyChanged();
                     if (CurrentMCEntity != null)
                         CurrentMCEntity._Data.childLodDist = childLodDist;
                     ProjectItemChanged();
@@ -551,6 +555,7 @@ namespace CodeWalker.Project.Panels
                 if (CurrentEntity._CEntityDef.lodLevel != lodLevel)
                 {
                     CurrentEntity._CEntityDef.lodLevel = lodLevel;
+                    CurrentEntity.NotifyChanged();
                     if (CurrentMCEntity != null)
                         CurrentMCEntity._Data.lodLevel = lodLevel;
                     ProjectItemChanged();
@@ -569,6 +574,7 @@ namespace CodeWalker.Project.Panels
                 if (CurrentEntity._CEntityDef.numChildren != numChildren)
                 {
                     CurrentEntity._CEntityDef.numChildren = numChildren;
+                    CurrentEntity.NotifyChanged();
                     if (CurrentMCEntity != null)
                         CurrentMCEntity._Data.numChildren = numChildren;
                     ProjectItemChanged();
@@ -604,6 +610,7 @@ namespace CodeWalker.Project.Panels
                 if (CurrentEntity._CEntityDef.ambientOcclusionMultiplier != aomult)
                 {
                     CurrentEntity._CEntityDef.ambientOcclusionMultiplier = aomult;
+                    CurrentEntity.NotifyChanged();
                     if (CurrentMCEntity != null)
                         CurrentMCEntity._Data.ambientOcclusionMultiplier = aomult;
                     ProjectItemChanged();
@@ -622,6 +629,7 @@ namespace CodeWalker.Project.Panels
                 if (CurrentEntity._CEntityDef.artificialAmbientOcclusion != artao)
                 {
                     CurrentEntity._CEntityDef.artificialAmbientOcclusion = artao;
+                    CurrentEntity.NotifyChanged();
                     if (CurrentMCEntity != null)
                         CurrentMCEntity._Data.artificialAmbientOcclusion = artao;
                     ProjectItemChanged();
@@ -640,6 +648,7 @@ namespace CodeWalker.Project.Panels
                 if (CurrentEntity._CEntityDef.tintValue != tintValue)
                 {
                     CurrentEntity._CEntityDef.tintValue = tintValue;
+                    CurrentEntity.NotifyChanged();
                     if (CurrentMCEntity != null)
                         CurrentMCEntity._Data.tintValue = tintValue;
                     ProjectItemChanged();

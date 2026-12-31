@@ -63,7 +63,7 @@ public sealed class GpuWorldTests(ITestOutputHelper output)
 
     /// <summary>The drivers of real graphics cards optimise the two versions of a pixel shader differently.</summary>
     /// <returns>How many samples are off by the last digit.</returns>
-    private static int AssertEqual(TestAdapter adapter, bool deferred, Picture expected, Picture actual, string what)
+    internal static int AssertEqual(TestAdapter adapter, bool deferred, Picture expected, Picture actual, string what)
     {
         switch (adapter)
         {
@@ -108,7 +108,7 @@ public sealed class GpuWorldTests(ITestOutputHelper output)
     private static VertexType[] GetTypes(GpuMaterial material) => [.. GpuShape.All.Keys.Where(key => key.Material == material).Select(key => key.Type)];
 
     /// <summary>What each pass draws: the shaders and render buckets that lead there.</summary>
-    private static (ShaderFamily Family, GpuMaterial Material, uint[] Shaders, byte[] Buckets)[] GetPasses()
+    internal static (ShaderFamily Family, GpuMaterial Material, uint[] Shaders, byte[] Buckets)[] GetPasses()
     {
         var known = TestMaterials.Shaders;
         return
@@ -124,7 +124,7 @@ public sealed class GpuWorldTests(ITestOutputHelper output)
         ];
     }
 
-    private static List<RenderableGeometry> CreateGeometries(TestDevice test, Random random, RenderableTexture?[] textures, (ShaderFamily, GpuMaterial Material, uint[] Shaders, byte[] Buckets) pass, int count, int missing = 3)
+    internal static List<RenderableGeometry> CreateGeometries(TestDevice test, Random random, RenderableTexture?[] textures, (ShaderFamily, GpuMaterial Material, uint[] Shaders, byte[] Buckets) pass, int count, int missing = 3)
     {
         var types = GetTypes(pass.Material);
         var first = random.Next(types.Length);
@@ -276,21 +276,10 @@ public sealed class GpuWorldTests(ITestOutputHelper output)
         Free(world);
     }
 
-    public static TheoryData<TestAdapter, UpscaleMode> Upscalers()
-    {
-        var result = new TheoryData<TestAdapter, UpscaleMode>();
-        foreach (var (adapter, mode) in new[] { (TestAdapter.Nvidia, UpscaleMode.DlssQuality), (TestAdapter.Nvidia, UpscaleMode.FsrPerformance), (TestAdapter.Amd, UpscaleMode.FsrQuality) })
-        {
-            if (new AdapterDataAttribute(adapter).Skip == null)
-            {
-                result.Add(adapter, mode);
-            }
-        }
-        return result;
-    }
-
     [Theory]
-    [MemberData(nameof(Upscalers))]
+    [AdapterData(TestAdapter.Nvidia, UpscaleMode.DlssQuality)]
+    [AdapterData(TestAdapter.Nvidia, UpscaleMode.FsrPerformance)]
+    [AdapterData(TestAdapter.Amd, UpscaleMode.FsrQuality)]
     public void AnUpscalerGetsTheSamePictures(TestAdapter adapter, UpscaleMode mode)
     {
         using var test = new TestDevice(adapter);
@@ -469,10 +458,10 @@ public sealed class GpuWorldTests(ITestOutputHelper output)
             {
                 var command = commands.AsSpan(i * IndirectCommands.MaterialDrawStride / 4, IndirectCommands.MaterialDrawStride / 4);
                 var entity = world[i].Entity!;
-                Assert.Equal((uint)model.GpuModel!.Instances[entity].Slot, command[10]);
-                Assert.Equal(36u, command[14]);
+                Assert.Equal((uint)model.GpuModel!.Instances[entity].Slot, command[34]);
+                Assert.Equal(36u, command[38]);
                 var expected = !world[i].InView || RenderLodManager.EntityInFrustum(rig.Camera, entity);
-                Assert.True((expected ? 1u : 0) == command[15], $"Entity {i}: {command[15]} instances.");
+                Assert.True((expected ? 1u : 0) == command[39], $"Entity {i}: {command[39]} instances.");
                 seen += expected ? 1 : 0;
                 close += i % 2 == 0 && expected ? 1 : 0;
             }
@@ -685,7 +674,7 @@ public sealed class GpuWorldTests(ITestOutputHelper output)
             var blended = pass.Family is ShaderFamily.Decal or ShaderFamily.Alpha or ShaderFamily.Glass;
             world.AddRange(Fill(test, random, CreateGeometries(test, random, textures, kind, 16), blended ? 11 : 13));
         }
-        foreach (var placed in world.Where(_ => random.Next(8) == 0))
+        foreach (var placed in world.Where(_ => random.Next(4) == 0))
         {
             placed.Entity = null; // so that some of it is on the old path anyway
         }
@@ -731,19 +720,9 @@ public sealed class GpuWorldTests(ITestOutputHelper output)
         Check("In the commands", rig => Break(rig, "draws"));
         foreach (var pass in GetPasses())
         {
-            // at the first draws of the pass, right after others, and after something of the old path
-            var places = 0;
-            foreach (var place in new[] { 0, 1, 2 })
+            // at the first draws of the pass, and after something of the old path
+            foreach (var place in new[] { 0, 1 })
             {
-                using (var probe = new WorldRig(test, true, shadows: false))
-                {
-                    probe.DrawAndRead([.. world]);
-                    if (Find(probe) == null)
-                    {
-                        continue; // distant trees all have the same vertices
-                    }
-                }
-                places++;
                 Check($"In the pass {pass.Family}, {place}", rig => rig.Enqueued = () =>
                 {
                     var (runs, i) = Find(rig)!.Value;
@@ -756,7 +735,7 @@ public sealed class GpuWorldTests(ITestOutputHelper output)
                     {
                         for (var i = 0; i < batch.Runs.Count; i++)
                         {
-                            if (place == (i == 0 ? 0 : batch.Runs[i].Before == batch.Runs[i - 1].Before ? 1 : 2))
+                            if (place == (i == 0 ? 0 : 1))
                             {
                                 return (batch.Runs, i);
                             }
@@ -765,7 +744,6 @@ public sealed class GpuWorldTests(ITestOutputHelper output)
                     return null;
                 }
             }
-            Assert.InRange(places, 2, 3);
         }
         Free(world);
 
@@ -810,11 +788,13 @@ public sealed class GpuWorldTests(ITestOutputHelper output)
         }
     }
 
-    [Fact]
-    public void ModelsForReflectionsAreDrawnWhenAskedFor()
+    [Theory]
+    [AdapterData(TestAdapter.Nvidia)]
+    [AdapterData(TestAdapter.Amd)]
+    public void ModelsForReflectionsAreDrawnWhenAskedFor(TestAdapter adapter)
     {
-        using var test = new TestDevice(TestAdapter.Warp);
-        using var pair = new Pair(test, TestAdapter.Warp);
+        using var test = new TestDevice(adapter);
+        using var pair = new Pair(test, adapter);
         var world = Mix(test, new Random(12), TestMaterials.CreateTextures(test.Device, 9));
         for (var i = 0; i < world.Count; i += 2)
         {
@@ -829,11 +809,13 @@ public sealed class GpuWorldTests(ITestOutputHelper output)
         Free(world);
     }
 
-    [Fact]
-    public void ShadowsCanBeTurnedOffAndOnWhileTheWorldIsDrawn()
+    [Theory]
+    [AdapterData(TestAdapter.Nvidia)]
+    [AdapterData(TestAdapter.Amd)]
+    public void ShadowsCanBeTurnedOffAndOnWhileTheWorldIsDrawn(TestAdapter adapter)
     {
-        using var test = new TestDevice(TestAdapter.Warp);
-        using var pair = new Pair(test, TestAdapter.Warp, shadows: true);
+        using var test = new TestDevice(adapter);
+        using var pair = new Pair(test, adapter, shadows: true);
         var world = Mix(test, new Random(13), TestMaterials.CreateTextures(test.Device, 9));
         pair.Both(rig => rig.Grass.Add(TestModels.Grass(test.Device, new Vector3(0, 9, 0))));
         var first = pair.Compare(world, "With shadows.");

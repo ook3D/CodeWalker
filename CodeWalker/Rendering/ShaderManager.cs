@@ -75,6 +75,17 @@ namespace CodeWalker.Rendering
         /// <summary>Set for the world view. Goes off by itself when the GPU path is not available or fails.</summary>
         internal bool GpuDriven { get; set; }
         internal event Action<string>? GpuDrivenFailed;
+
+        /// <summary>
+        /// Enqueues the geometries of the world as the CPU picks them. Needed if the GPU was to do that and cannot after all.
+        /// </summary>
+        internal Action? PickOnCpu;
+        /// <summary>Where in the world the next geometries belong, if the GPU picks what is drawn. See <see cref="GpuWorld"/>.</summary>
+        internal int WorldKey = GpuWorld.KeyBefore;
+        /// <summary>Changes when the batches are removed, and with them their order.</summary>
+        internal int BatchVersion;
+        private bool keepsKeys; //the geometries of this frame have their places
+        private bool passesBegun;
         List<RenderableGeometryInst> shadowcasters = new List<RenderableGeometryInst>();
         List<RenderableGeometryInst> shadowbatch = new List<RenderableGeometryInst>();
         List<ShaderBatch> shadowbatches = new List<ShaderBatch>();
@@ -537,6 +548,8 @@ namespace CodeWalker.Rendering
             {
                 bucket.Clear();
             }
+            WorldKey = GpuWorld.KeyBefore;
+            keepsKeys = false;
 
             RenderBoundGeoms.Clear();
             RenderInstBatches.Clear();
@@ -635,8 +648,10 @@ namespace CodeWalker.Rendering
             Water.CurrentRealTime = CurrentRealTime;
             Water.CurrentElapsedTime = CurrentElapsedTime;
 
-            GroupBatches();
+            passesBegun = false;
             PrepareGpuScene();
+            ChooseWorld(context);
+            GroupBatches();
 
             FrameBenchmark.Lap(FramePhase.GroupBatches);
             FrameBenchmark.GpuLap(context, GpuPhase.SkyAndClear);
@@ -646,6 +661,7 @@ namespace CodeWalker.Rendering
                 RenderShadowmap(context, viewCamera);
             }
             BuildDrawCommands(context, viewCamera);
+            passesBegun = true;
             FrameBenchmark.ShadowDraws = GeometryCount;
             FrameBenchmark.Lap(FramePhase.Shadow);
             FrameBenchmark.GpuLap(context, GpuPhase.Shadow);
@@ -1014,6 +1030,10 @@ namespace CodeWalker.Rendering
         /// <param name="inView">The CPU has found the entity in the view of the camera.</param>
         internal GpuInstance? Submit(YmapEntityDef entity, in RenderableInst inst, bool inView)
         {
+            if (keepsKeys)
+            {
+                return null; //the GPU has its own list of the world, and draws nothing else then
+            }
             try
             {
                 return GpuScene?.Submit(entity, inst, inView);
@@ -1039,6 +1059,75 @@ namespace CodeWalker.Rendering
             }
         }
 
+        /// <summary>
+        /// From now on the CPU only enqueues what the GPU cannot draw of the world, and says with <see cref="WorldKey"/>
+        /// where that belongs.
+        /// </summary>
+        internal void BeginPicking(GpuWorld world)
+        {
+            world.IsPicking = true;
+            keepsKeys = true;
+            foreach (var bucket in RenderBuckets)
+            {
+                foreach (var batch in bucket.Batches.Values)
+                {
+                    batch.TakeBack(GpuScene!);
+                    batch.Keys.Clear();
+                    for (int i = 0; i < batch.Geometries.Count; i++)
+                    {
+                        batch.Keys.Add(GpuWorld.KeyBefore);
+                    }
+                }
+            }
+        }
+
+        private void ChooseWorld(DeviceContext context)
+        {
+            if (GpuScene?.World is not { IsPicking: true } world)
+            {
+                return;
+            }
+            try
+            {
+                var division = world.Division;
+                GpuScene.UpdateReported();
+                if ((world.Division == division) && world.BuildLists(RenderBuckets))
+                {
+                    world.Choose(context);
+                    GeometryCount += world.DrawnMeshes;
+                }
+                else
+                {
+                    PickAgain(); //what the CPU has enqueued does not go with what the GPU would draw
+                }
+            }
+            catch (Exception ex) when (ex is not DeviceLostException)
+            {
+                StopGpuDriven(ex);
+            }
+        }
+
+        /// <summary>Puts all that the GPU would have picked into the batches.</summary>
+        private void PickAgain()
+        {
+            GpuScene!.World!.IsPicking = false;
+            foreach (var bucket in RenderBuckets)
+            {
+                foreach (var batch in bucket.Batches.Values)
+                {
+                    batch.RemoveWorld();
+                }
+            }
+            PickOnCpu?.Invoke();
+            foreach (var bucket in RenderBuckets)
+            {
+                foreach (var batch in bucket.Batches.Values)
+                {
+                    batch.AddLater();
+                }
+            }
+        }
+
         private void BuildDrawCommands(DeviceContext context, Camera viewCamera)
         {
             try
@@ -1057,12 +1146,20 @@ namespace CodeWalker.Rendering
             GpuScene = null;
         }
 
-        private void StopGpuDriven(Exception ex)
+        internal void StopGpuDriven(Exception ex)
         {
             Device.ThrowIfLost();
             if (GpuScene != null)
             {
                 GpuScene.EndPass(Device.ImmediateContext);
+                if (GpuScene.World is { IsPicking: true })
+                {
+                    PickAgain();
+                    if (!passesBegun)
+                    {
+                        GroupBatches();
+                    }
+                }
                 foreach (var bucket in RenderBuckets)
                 {
                     foreach (var batch in bucket.Batches.Values)
@@ -1076,15 +1173,19 @@ namespace CodeWalker.Rendering
             GpuDrivenFailed?.Invoke(ex.Message);
         }
 
-        /// <summary>Finds the casters that are not drawn by the GPU scene, or all if there is none.</summary>
+        /// <summary>
+        /// Finds the casters that are not drawn by the GPU scene, or all if there is none. If the GPU picks, it only draws the
+        /// world, and not what was submitted before that, such as the props of a cutscene.
+        /// </summary>
         private void FindShadowCasters(float maxdist)
         {
             shadowcasters.Clear();
+            var submitted = GpuScene is { World: not { IsPicking: true } };
             foreach (var batch in shadowbatches)
             {
                 foreach (ref var geometry in CollectionsMarshal.AsSpan(batch.Geometries))
                 {
-                    if ((GpuScene != null) && (geometry.Inst.GpuInstance != null) && geometry.Geom.OnGpu)
+                    if (submitted && (geometry.Inst.GpuInstance != null) && geometry.Geom.OnGpu)
                     {
                         continue;
                     }
@@ -1163,8 +1264,14 @@ namespace CodeWalker.Rendering
                 }
                 catch (Exception ex) when (ex is not DeviceLostException)
                 {
+                    var picking = GpuScene.World is { IsPicking: true };
                     StopGpuDriven(ex);
-                    FindShadowCasters(maxdist); //the cascades fit all casters already
+                    FindShadowCasters(maxdist);
+                    if (picking) //otherwise the cascades fit all casters already
+                    {
+                        Shadowmap.EndUpdate(context);
+                        Shadowmap.BeginUpdate(context, camera, GlobalLights.Params.LightDir, shadowcasters);
+                    }
                 }
             }
             for (int i = 0; i < Shadowmap.CascadeCount; i++)
@@ -1187,11 +1294,12 @@ namespace CodeWalker.Rendering
                 }
 
                 Shadow.SetShader(context);
-                Shadow.SetSceneVars(context, cascade.Matrix);
+                Shadow.SetSceneVars(context, cascade.Matrix, Shadowmap.GetSceneVarsAddress(i));
                 RenderGeometryBatch(context, shadowbatch, Shadow);
 
             }
             Shadowmap.EndUpdate(context);
+            Shadow.ResetSceneVars(context);
             Shadow.UnbindResources(context);
 
             context.OutputMerger.BlendState = bsDefault;
@@ -1292,9 +1400,11 @@ namespace CodeWalker.Rendering
                 {
                     var run = batch.Runs[i];
                     RenderGeometries(batch, next, run.Before);
+                    var picking = GpuScene?.World is { IsPicking: true };
                     if (!TryRenderRun(context, batch, run))
                     {
-                        next = run.Before + run.First; // all of the batch is on the old path now
+                        // all of the batch is on the old path now
+                        next = picking ? batch.CountUntil(run.After) : run.Before + run.First;
                         break;
                     }
                     next = run.Before;
@@ -1330,7 +1440,10 @@ namespace CodeWalker.Rendering
             try
             {
                 GpuScene!.Draw(context, batch, run, Camera, deferred);
-                GeometryCount += run.Count;
+                if (GpuScene.World is not { IsPicking: true }) //only the GPU knows how many
+                {
+                    GeometryCount += run.Count;
+                }
                 return true;
             }
             catch (Exception ex) when (ex is not DeviceLostException)
@@ -1502,15 +1615,53 @@ namespace CodeWalker.Rendering
                 return;
             }
 
-            var shader = geom.Geom.DrawableGeom?.Shader;
+            var (b, key) = GetBatchKey(geom.Geom);
+            var batch = GetBatch(b, key);
+            batch.Geometries.Add(geom);
+            if (keepsKeys)
+            {
+                batch.Keys.Add(WorldKey);
+            }
+        }
+        /// <summary>Which batch a geometry is drawn in.</summary>
+        internal static (int, ShaderKey) GetBatchKey(RenderableGeometry geom)
+        {
+            var shader = geom.DrawableGeom?.Shader;
 
             var b = (shader!=null) ? shader.RenderBucket : 0; //rage render bucket?
 
             ShaderKey key = new ShaderKey();
             key.ShaderName = (shader!=null) ? shader.Name : new MetaHash(0);
             key.ShaderFile = (shader!=null) ? shader.FileName : new MetaHash(0);
-
-            GetBatch(b, key).Geometries.Add(geom);
+            return (b, key);
+        }
+        /// <summary>Forgets the batches themselves, and with them the order in which they are drawn.</summary>
+        internal void RemoveBatches()
+        {
+            BatchVersion++;
+            foreach (var bucket in RenderBuckets)
+            {
+                bucket.RemoveBatches();
+            }
+        }
+        /// <summary>Makes the batches that a model is drawn in.</summary>
+        internal void AddBatches(Renderable renderable, bool proxies)
+        {
+            foreach (var model in renderable.HDModels)
+            {
+                if (!proxies && ((model.Mask & 1) == 0))
+                {
+                    continue;
+                }
+                foreach (var geometry in model.Geometries)
+                {
+                    if ((geometry.DrawableGeom != null) && !geometry.disableRendering)
+                    {
+                        var (index, key) = GetBatchKey(geometry);
+                        GetBatch(index, key);
+                    }
+                }
+            }
         }
         internal ShaderBatch GetBatch(int index, ShaderKey key)
         {
@@ -1795,7 +1946,7 @@ namespace CodeWalker.Rendering
 
             foreach (var kvp in Batches)
             {
-                if (kvp.Value.Count == 0)
+                if (kvp.Value.IsEmpty)
                 {
                     continue;
                 }
@@ -2182,7 +2333,20 @@ namespace CodeWalker.Rendering
         internal int FirstCommand;
         internal bool Removed;
 
+        // when the GPU picks what is drawn, see GpuWorld
+        /// <summary>For each of the geometries where it belongs among what the GPU draws.</summary>
+        internal readonly List<int> Keys = [];
+        /// <summary>Number of the batch on the GPU, or -1.</summary>
+        internal int WorldIndex = -1;
+        internal GpuShape? WorldShape;
+        /// <summary>Meshes of loaded entities that belong into the batch, and as many can be drawn at most.</summary>
+        internal int Resident;
+        /// <summary>For each page the number of meshes of the batch in those before it.</summary>
+        internal int[] PageParts = [];
+        internal int PagePartsVersion = -1;
+
         internal int Count => Geometries.Count + Draws.Count;
+        internal bool IsEmpty => Geometries.Count == 0 && Runs.Count == 0;
 
         public ShaderBatch(ShaderKey key)
         {
@@ -2192,8 +2356,45 @@ namespace CodeWalker.Rendering
         public void Clear()
         {
             Geometries.Clear();
+            Keys.Clear();
             Draws.Clear();
             Runs.Clear();
+        }
+
+        private readonly List<RenderableGeometryInst> later = [];
+
+        /// <summary>Leaves only what comes before the world.</summary>
+        internal void RemoveWorld()
+        {
+            Runs.Clear();
+            var first = CountUntil(GpuWorld.KeyBefore);
+            var last = CountUntil(GpuWorld.KeyAfter - 1);
+            later.Clear();
+            later.AddRange(CollectionsMarshal.AsSpan(Geometries)[last..]);
+            Geometries.RemoveRange(first, Geometries.Count - first);
+            Keys.RemoveRange(first, Keys.Count - first);
+        }
+
+        /// <summary>Adds again what comes after the world.</summary>
+        internal void AddLater()
+        {
+            foreach (ref var geometry in CollectionsMarshal.AsSpan(later))
+            {
+                Geometries.Add(geometry);
+                Keys.Add(GpuWorld.KeyAfter);
+            }
+            later.Clear();
+        }
+
+        /// <summary>How many geometries belong to a place or one before that.</summary>
+        internal int CountUntil(int key)
+        {
+            var count = 0;
+            while (count < Keys.Count && Keys[count] <= key)
+            {
+                count++;
+            }
+            return count;
         }
 
         internal void AddDraw(ItemRow draw, GpuShape shape)
@@ -2241,10 +2442,13 @@ namespace CodeWalker.Rendering
     {
         /// <summary>Geometries on the CPU that are drawn before this.</summary>
         public int Before;
-        /// <summary>First of the draws, and with that also the number of those before this.</summary>
+        /// <summary>First of the draws, and with that also the number of those before this. Or the list, if the GPU picks.</summary>
         public int First;
+        /// <summary>Or how many there can be, if the GPU picks.</summary>
         public int Count;
         public GpuShape Shape;
+        /// <summary>If the GPU picks: the key of the last geometry before this.</summary>
+        public int After;
     }
 
 

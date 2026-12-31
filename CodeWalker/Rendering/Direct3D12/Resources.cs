@@ -68,6 +68,8 @@ namespace CodeWalker.Rendering.Direct3D12
         public ulong UploadedIn;
         public int Covered;
         public int RequiredSize;
+        /// <summary>If not zero, what the shaders read instead of the contents, see <see cref="DeviceContext.SetConstantsSource"/>.</summary>
+        public ulong Source;
         public readonly uint[] BoundSlots = new uint[3];
 
         // readback buffers

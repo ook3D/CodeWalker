@@ -18,7 +18,7 @@ namespace CodeWalker.Rendering
     {
         private readonly ShaderManager shaders;
         private readonly IndirectShader drawShader = Load(ShaderKind.Compute, "GpuDrawCommandsCS");
-        private readonly InputLayoutCore?[] layouts = new InputLayoutCore?[GpuShape.All.Count];
+        private readonly InputLayoutCore vertices;
         private readonly List<GpuMesh> replaced = [];
         private readonly List<ItemRow> draws = [];
         /// <summary>For the forward shaders without a shadow map, which expect one that compares even if they do not use it.</summary>
@@ -152,9 +152,10 @@ namespace CodeWalker.Rendering
                     row.PixelTextures[i] = number;
                 }
             }
+            row.Vertex = mesh.Vertices.Flags;
             if (part.UseTransform)
             {
-                row.HasTransforms = 1;
+                row.Vertex |= VertexFlags.Transform;
                 row.Transform = Matrix.Transpose(part.Transform);
             }
             mesh.Constants = row;
@@ -211,7 +212,7 @@ namespace CodeWalker.Rendering
             var pipeline = device.Indirect.GetCompute(drawShader);
             try
             {
-                list.SetComputeRootSignature(device.Indirect.Root);
+                list.SetComputeRootSignature(device.Indirect.ComputeRoot);
                 list.SetComputeRootConstantBufferView(IndirectCommands.FrameConstants, frameAddress);
                 context.RequireState(entityDraws.Buffer, StateTracker.ShaderRead);
                 context.RequireState(meshes.Buffer, StateTracker.ShaderRead);
@@ -228,11 +229,11 @@ namespace CodeWalker.Rendering
             {
                 context.EndExplicit();
             }
+        }
 
-            static Vector4 GetPlane(Frustum view, int index)
-            {
-                return new Vector4(view.Planes[index].Normal, view.Planes[index].D);
-            }
+        internal static Vector4 GetPlane(Frustum view, int index)
+        {
+            return new Vector4(view.Planes[index].Normal, view.Planes[index].D);
         }
 
         private static ulong Write<T>(DeviceContext context, in T row, int size = 0) where T : unmanaged
@@ -256,12 +257,16 @@ namespace CodeWalker.Rendering
                 EndPass(context);
                 BeginPass(context, run.Shape.Material, camera);
             }
-            var layout = layouts[run.Shape.Index] ??= InputLayoutCore.Get(device, VertexTypeGTAV.GetLayout(run.Shape.Type, run.Shape.Fields));
-            var pipeline = context.GetMaterialPipeline(run.Shape.VertexShader, run.Shape.GetPixelShader(deferred), layout);
+            var pipeline = context.GetMaterialPipeline(run.Shape.VertexShader, run.Shape.GetPixelShader(deferred), vertices);
             if (pipeline != passPipeline)
             {
                 passList!.SetPipelineState(pipeline);
                 passPipeline = pipeline;
+            }
+            if (World is { IsPicking: true })
+            {
+                World.Draw(passList!, run);
+                return;
             }
             passList!.ExecuteIndirect(device.Indirect.MaterialDraws, (uint)run.Count, drawCommands!.BufferCore.Native!, (ulong)(batch.FirstCommand + run.First) * IndirectCommands.MaterialDrawStride, null, 0);
         }
@@ -293,7 +298,7 @@ namespace CodeWalker.Rendering
                 constantsFence = device.CurrentFence;
                 Array.Clear(lightAddresses);
                 // The shaders read the cascades by number, and WARP further than that: see WriteFrame.
-                shadowAddress = Write(context, shadowmap == null ? default : shadowmap.GetFinalRenderVars(), MaximumConstants);
+                shadowAddress = shadowmap is { VarsAddress: not 0 } ? shadowmap.VarsAddress : Write(context, shadowmap == null ? default : shadowmap.GetFinalRenderVars(), MaximumConstants);
                 passAddress = Write(context, new PassRow { CameraPosition = camera.Position, Timer = shaders.Trees.WindTimer, ShadowTexture = shadowTexture });
             }
             if (lightAddresses[(int)material] == 0)
@@ -303,7 +308,14 @@ namespace CodeWalker.Rendering
 
             context.RequireState(entities.Buffer, StateTracker.ShaderRead);
             context.RequireState(constants.Buffer, D12.ResourceStates.VertexAndConstantBuffer);
-            context.RequireState(drawCommands!, D12.ResourceStates.IndirectArgument);
+            if (World is { IsPicking: true })
+            {
+                World.RequireCommands(context);
+            }
+            else
+            {
+                context.RequireState(drawCommands!, D12.ResourceStates.IndirectArgument);
+            }
             if (shadowmap != null)
             {
                 context.RequireShaderRead(shadowmap.DepthView);

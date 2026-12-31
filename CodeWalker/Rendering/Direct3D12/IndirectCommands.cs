@@ -98,7 +98,7 @@ namespace CodeWalker.Rendering.Direct3D12
             return binding.Type switch
             {
                 ShaderInputType.ConstantBuffer => binding.BindPoint < IndirectCommands.Constants,
-                ShaderInputType.Structured => binding.BindPoint < IndirectCommands.Resources,
+                ShaderInputType.Structured => binding.BindPoint < (kind == ShaderKind.Compute ? IndirectCommands.Resources : IndirectCommands.DrawResources),
                 ShaderInputType.UnorderedAccessViewRWStructured => kind == ShaderKind.Compute && binding.BindPoint < IndirectCommands.Unordered,
                 ShaderInputType.Sampler => binding.BindPoint == 0,
                 _ => false,
@@ -107,16 +107,19 @@ namespace CodeWalker.Rendering.Direct3D12
     }
 
     /// <summary>
-    /// What draws need whose commands are written by the GPU: a binding layout for graphics and compute that work on the
-    /// scene, another for the materials of the world view, and the shapes of the commands. Buffers are bound by address
-    /// and textures picked by number.
+    /// What draws need whose commands are written by the GPU: binding layouts for compute and for draws that work on the
+    /// tables of the scene, another for the materials of the world view, and the shapes of the commands. Buffers are bound
+    /// by address and textures picked by number.
     /// </summary>
     internal sealed class IndirectCommands : IDisposable
     {
         // registers
         public const uint Constants = 3;
-        public const uint Resources = 6;
-        public const uint Unordered = 4;
+        /// <summary>Tables that compute shaders can read.</summary>
+        public const uint Resources = 10;
+        /// <summary>Tables that draws can read. As few as they need, see <see cref="CreateDrawRoot"/>.</summary>
+        public const uint DrawResources = 6;
+        public const uint Unordered = 8;
         public const uint TextureSpace = 1;
 
         // root parameters
@@ -128,43 +131,50 @@ namespace CodeWalker.Rendering.Direct3D12
         public const uint PassConstant = 2;
         public const uint FirstResource = 3;
         public const uint FirstUnordered = FirstResource + Resources;
-        public const uint TextureTable = FirstUnordered + Unordered;
+        /// <summary>For draws.</summary>
+        public const uint TextureTable = FirstResource + DrawResources + DrawUnordered;
+        private const uint DrawUnordered = 4;
 
         /// <summary>Vertex buffer, index buffer, two numbers, and the arguments of an indexed draw.</summary>
         public const int DrawStride = 60;
         public const int DispatchStride = 12;
 
-        /// <summary>Part of the pipeline names on disk. Raise it when the root signature changes.</summary>
-        private const string Layout = "Indirect 1";
+        /// <summary>Parts of the pipeline names on disk. Raise them when the root signature changes.</summary>
+        private const string ComputeLayout = "Compute 1";
+        private const string DrawLayout = "Indirect 1";
 
-        // root parameters of the material layout
+        // root parameters of the material layout, first those that commands change
         public const uint EntitySpace = 2;
-        /// <summary>b0 of the vertex shader.</summary>
-        public const uint VertexScene = 0;
-        /// <summary>b0 of the pixel shader.</summary>
-        public const uint PixelScene = 1;
-        /// <summary>b1.</summary>
-        public const uint ShadowConstants = 2;
         /// <summary>b2, set by each command.</summary>
-        public const uint MaterialConstants = 3;
+        public const uint MaterialConstants = 0;
         /// <summary>b3, four numbers that each command brings along.</summary>
-        public const uint EntityConstants = 4;
+        public const uint EntityConstants = 1;
+        /// <summary>b0 of the vertex shader.</summary>
+        public const uint VertexScene = 2;
+        /// <summary>b0 of the pixel shader.</summary>
+        public const uint PixelScene = 3;
+        /// <summary>b1.</summary>
+        public const uint ShadowConstants = 4;
         /// <summary>b4.</summary>
         public const uint PassConstants = 5;
         public const uint EntityTable = 6;
         public const uint MaterialTextures = 7;
         public const uint MaterialSamplers = 8;
 
-        /// <summary>Vertex buffer, index buffer, address of the material, four numbers, and the arguments of an indexed draw.</summary>
-        public const int MaterialDrawStride = 76;
+        /// <summary>Vertex buffers of a draw: a place for each attribute, see GpuVertex.hlsli.</summary>
+        public const int VertexSlots = 7;
+
+        /// <summary>Vertex buffers, index buffer, address of the material, four numbers, and the arguments of an indexed draw.</summary>
+        public const int MaterialDrawStride = VertexSlots * 16 + 60;
 
         /// <summary>As above, for the material layout.</summary>
-        internal const string MaterialLayout = "Material 1";
+        internal const string MaterialLayout = "Material 2";
 
         private readonly Device device;
         private readonly D12.ID3D12Device native;
 
-        public readonly D12.ID3D12RootSignature Root;
+        public readonly D12.ID3D12RootSignature ComputeRoot;
+        public readonly D12.ID3D12RootSignature DrawRoot;
         public readonly D12.ID3D12CommandSignature Draws;
         /// <summary>One command per call: a current AMD driver runs only the first of several.</summary>
         public readonly D12.ID3D12CommandSignature Dispatches;
@@ -172,28 +182,15 @@ namespace CodeWalker.Rendering.Direct3D12
         public readonly D12.ID3D12RootSignature MaterialRoot;
         public readonly D12.ID3D12CommandSignature MaterialDraws;
 
+        /// <summary>32 bit numbers that the root arguments of draws take, see <see cref="CreateDrawRoot"/>.</summary>
+        internal readonly List<uint> DrawRootSizes = [];
+
         public IndirectCommands(Device device)
         {
             this.device = device;
             native = device.Native;
-            var parameters = new D12.RootParameter1[TextureTable + 1];
-            parameters[DrawConstants] = new D12.RootParameter1(new D12.RootConstants(0, 0, 2), D12.ShaderVisibility.All);
-            // Volatile: the tables are written in the command list that reads them.
-            parameters[FrameConstants] = new D12.RootParameter1(D12.RootParameterType.ConstantBufferView, new D12.RootDescriptor1(1, 0, D12.RootDescriptorFlags.DataVolatile), D12.ShaderVisibility.All);
-            parameters[PassConstant] = new D12.RootParameter1(new D12.RootConstants(2, 0, 1), D12.ShaderVisibility.All);
-            for (uint i = 0; i < Resources; i++)
-            {
-                parameters[FirstResource + i] = new D12.RootParameter1(D12.RootParameterType.ShaderResourceView, new D12.RootDescriptor1(i, 0, D12.RootDescriptorFlags.DataVolatile), D12.ShaderVisibility.All);
-            }
-            for (uint i = 0; i < Unordered; i++)
-            {
-                parameters[FirstUnordered + i] = new D12.RootParameter1(D12.RootParameterType.UnorderedAccessView, new D12.RootDescriptor1(i, 0, D12.RootDescriptorFlags.DataVolatile), D12.ShaderVisibility.All);
-            }
-            parameters[TextureTable] = new D12.RootParameter1(new D12.RootDescriptorTable1(new D12.DescriptorRange1(D12.DescriptorRangeType.ShaderResourceView, uint.MaxValue, 0, TextureSpace, 0,
-                D12.DescriptorRangeFlags.DescriptorsVolatile | D12.DescriptorRangeFlags.DataVolatile)), D12.ShaderVisibility.Pixel);
-            var sampler = new D12.StaticSamplerDescription(0, D12.Filter.MinMagMipLinear, D12.TextureAddressMode.Wrap, D12.TextureAddressMode.Wrap, D12.TextureAddressMode.Wrap,
-                0, 1, D12.ComparisonFunction.Never, D12.StaticBorderColor.OpaqueBlack, 0, float.MaxValue, D12.ShaderVisibility.Pixel, 0);
-            Root = native.CreateRootSignature(new D12.RootSignatureDescription1(D12.RootSignatureFlags.AllowInputAssemblerInputLayout, parameters, [sampler]));
+            ComputeRoot = CreateComputeRoot();
+            DrawRoot = CreateDrawRoot();
 
             Draws = native.CreateCommandSignature<D12.ID3D12CommandSignature>(new D12.CommandSignatureDescription
             {
@@ -205,7 +202,7 @@ namespace CodeWalker.Rendering.Direct3D12
                     new D12.IndirectArgumentDescription { Type = D12.IndirectArgumentType.Constant, Constant = new() { RootParameterIndex = DrawConstants, DestOffsetIn32BitValues = 0, Num32BitValuesToSet = 2 } },
                     new D12.IndirectArgumentDescription { Type = D12.IndirectArgumentType.DrawIndexed },
                 ],
-            }, Root);
+            }, DrawRoot);
             Dispatches = native.CreateCommandSignature<D12.ID3D12CommandSignature>(new D12.CommandSignatureDescription
             {
                 ByteStride = DispatchStride,
@@ -213,18 +210,73 @@ namespace CodeWalker.Rendering.Direct3D12
             }, null);
 
             MaterialRoot = CreateMaterialRoot();
+            var material = new List<D12.IndirectArgumentDescription>();
+            for (uint i = 0; i < VertexSlots; i++)
+            {
+                material.Add(new D12.IndirectArgumentDescription { Type = D12.IndirectArgumentType.VertexBufferView, VertexBuffer = new() { Slot = i } });
+            }
+            material.AddRange(
+            [
+                new D12.IndirectArgumentDescription { Type = D12.IndirectArgumentType.IndexBufferView },
+                new D12.IndirectArgumentDescription { Type = D12.IndirectArgumentType.ConstantBufferView, ConstantBufferView = new() { RootParameterIndex = MaterialConstants } },
+                new D12.IndirectArgumentDescription { Type = D12.IndirectArgumentType.Constant, Constant = new() { RootParameterIndex = EntityConstants, DestOffsetIn32BitValues = 0, Num32BitValuesToSet = 4 } },
+                new D12.IndirectArgumentDescription { Type = D12.IndirectArgumentType.DrawIndexed },
+            ]);
             MaterialDraws = native.CreateCommandSignature<D12.ID3D12CommandSignature>(new D12.CommandSignatureDescription
             {
                 ByteStride = MaterialDrawStride,
-                IndirectArguments =
-                [
-                    new D12.IndirectArgumentDescription { Type = D12.IndirectArgumentType.VertexBufferView, VertexBuffer = new() { Slot = 0 } },
-                    new D12.IndirectArgumentDescription { Type = D12.IndirectArgumentType.IndexBufferView },
-                    new D12.IndirectArgumentDescription { Type = D12.IndirectArgumentType.ConstantBufferView, ConstantBufferView = new() { RootParameterIndex = MaterialConstants } },
-                    new D12.IndirectArgumentDescription { Type = D12.IndirectArgumentType.Constant, Constant = new() { RootParameterIndex = EntityConstants, DestOffsetIn32BitValues = 0, Num32BitValuesToSet = 4 } },
-                    new D12.IndirectArgumentDescription { Type = D12.IndirectArgumentType.DrawIndexed },
-                ],
+                IndirectArguments = [.. material],
             }, MaterialRoot);
+        }
+
+        /// <summary>
+        /// The four UAVs belong to the layout that is known to work. Commands that change root arguments want a small one:
+        /// what the graphics card has no registers for lies in memory, which its driver has to write again for each command.
+        /// With 42 numbers instead of 26, shadows with textures hung the integrated GPU of AMD (driver of December 2026).
+        /// </summary>
+        private D12.ID3D12RootSignature CreateDrawRoot()
+        {
+            var parameters = new D12.RootParameter1[TextureTable + 1];
+            FillTables(parameters, DrawResources, DrawUnordered);
+            parameters[TextureTable] = new D12.RootParameter1(new D12.RootDescriptorTable1(new D12.DescriptorRange1(D12.DescriptorRangeType.ShaderResourceView, uint.MaxValue, 0, TextureSpace, 0,
+                D12.DescriptorRangeFlags.DescriptorsVolatile | D12.DescriptorRangeFlags.DataVolatile)), D12.ShaderVisibility.Pixel);
+            var sampler = new D12.StaticSamplerDescription(0, D12.Filter.MinMagMipLinear, D12.TextureAddressMode.Wrap, D12.TextureAddressMode.Wrap, D12.TextureAddressMode.Wrap,
+                0, 1, D12.ComparisonFunction.Never, D12.StaticBorderColor.OpaqueBlack, 0, float.MaxValue, D12.ShaderVisibility.Pixel, 0);
+            DrawRootSizes.Add(GetSize(parameters));
+            return native.CreateRootSignature(new D12.RootSignatureDescription1(D12.RootSignatureFlags.AllowInputAssemblerInputLayout, parameters, [sampler]));
+        }
+
+        private D12.ID3D12RootSignature CreateComputeRoot()
+        {
+            var parameters = new D12.RootParameter1[FirstUnordered + Unordered];
+            FillTables(parameters, Resources, Unordered);
+            return native.CreateRootSignature(new D12.RootSignatureDescription1(D12.RootSignatureFlags.None, parameters, []));
+        }
+
+        private static uint GetSize(D12.RootParameter1[] parameters)
+        {
+            uint size = 0;
+            foreach (var parameter in parameters)
+            {
+                size += parameter.ParameterType switch { D12.RootParameterType.DescriptorTable => 1u, D12.RootParameterType.Constant32Bits => parameter.Constants.Num32BitValues, _ => 2u };
+            }
+            return size;
+        }
+
+        private static void FillTables(D12.RootParameter1[] parameters, uint resources, uint unordered)
+        {
+            parameters[DrawConstants] = new D12.RootParameter1(new D12.RootConstants(0, 0, 2), D12.ShaderVisibility.All);
+            // Volatile: the tables are written in the command list that reads them.
+            parameters[FrameConstants] = new D12.RootParameter1(D12.RootParameterType.ConstantBufferView, new D12.RootDescriptor1(1, 0, D12.RootDescriptorFlags.DataVolatile), D12.ShaderVisibility.All);
+            parameters[PassConstant] = new D12.RootParameter1(new D12.RootConstants(2, 0, 1), D12.ShaderVisibility.All);
+            for (uint i = 0; i < resources; i++)
+            {
+                parameters[FirstResource + i] = new D12.RootParameter1(D12.RootParameterType.ShaderResourceView, new D12.RootDescriptor1(i, 0, D12.RootDescriptorFlags.DataVolatile), D12.ShaderVisibility.All);
+            }
+            for (uint i = 0; i < unordered; i++)
+            {
+                parameters[FirstResource + resources + i] = new D12.RootParameter1(D12.RootParameterType.UnorderedAccessView, new D12.RootDescriptor1(i, 0, D12.RootDescriptorFlags.DataVolatile), D12.ShaderVisibility.All);
+            }
         }
 
         private D12.ID3D12RootSignature CreateMaterialRoot()
@@ -241,6 +293,7 @@ namespace CodeWalker.Rendering.Direct3D12
                 D12.DescriptorRangeFlags.DescriptorsVolatile | D12.DescriptorRangeFlags.DataVolatile)), D12.ShaderVisibility.All);
             parameters[MaterialSamplers] = new D12.RootParameter1(new D12.RootDescriptorTable1(new D12.DescriptorRange1(D12.DescriptorRangeType.Sampler, RootLayout.Samplers, 0, 0, 0,
                 D12.DescriptorRangeFlags.None)), D12.ShaderVisibility.Pixel);
+            DrawRootSizes.Add(GetSize(parameters));
             return native.CreateRootSignature(new D12.RootSignatureDescription1(D12.RootSignatureFlags.AllowInputAssemblerInputLayout, parameters,
                 [Tint(0, D12.TextureAddressMode.Clamp), Tint(1, D12.TextureAddressMode.Wrap)]));
 
@@ -265,8 +318,8 @@ namespace CodeWalker.Rendering.Direct3D12
 
         public D12.ID3D12PipelineState GetCompute(IndirectShader shader)
         {
-            var description = new D12.ComputePipelineStateDescription { RootSignature = Root, ComputeShader = shader.Bytecode };
-            var name = PipelineCache.GetName(Layout, shader.Key);
+            var description = new D12.ComputePipelineStateDescription { RootSignature = ComputeRoot, ComputeShader = shader.Bytecode };
+            var name = PipelineCache.GetName(ComputeLayout, shader.Key);
             return Get(name, library => library.LoadComputePipeline(name, description), () => native.CreateComputePipelineState(description));
         }
 
@@ -277,7 +330,7 @@ namespace CodeWalker.Rendering.Direct3D12
             var blend = BlendCore.Get(device, BlendStateDescription.Default());
             var description = new D12.GraphicsPipelineStateDescription
             {
-                RootSignature = Root,
+                RootSignature = DrawRoot,
                 VertexShader = vertexShader.Bytecode,
                 PixelShader = pixelShader.Bytecode,
                 BlendState = blend.ToNative(0),
@@ -291,7 +344,7 @@ namespace CodeWalker.Rendering.Direct3D12
                 SampleDescription = new Vortice.DXGI.SampleDescription((uint)depth.Samples.Count, (uint)depth.Samples.Quality),
             };
             var target = new KeyWriter().Add((int)description.DepthStencilFormat).Add((int)depth.Description.Flags).Add(depth.Samples.Count).Add(depth.Samples.Quality).ToString();
-            var name = PipelineCache.GetName(Layout, vertexShader.Key, pixelShader.Key, layout.Key, rasterizer.Key, depthStencil.Key, target);
+            var name = PipelineCache.GetName(DrawLayout, vertexShader.Key, pixelShader.Key, layout.Key, rasterizer.Key, depthStencil.Key, target);
             return Get(name, library => library.LoadGraphicsPipeline(name, description), () => native.CreateGraphicsPipelineState(description));
         }
 
@@ -315,7 +368,8 @@ namespace CodeWalker.Rendering.Direct3D12
             MaterialRoot.Dispose();
             Draws.Dispose();
             Dispatches.Dispose();
-            Root.Dispose();
+            DrawRoot.Dispose();
+            ComputeRoot.Dispose();
         }
     }
 }

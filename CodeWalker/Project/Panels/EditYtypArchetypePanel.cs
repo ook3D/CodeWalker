@@ -108,6 +108,7 @@ namespace CodeWalker.Project.Panels
                 if (CurrentArchetype._BaseArchetypeDef.flags != flags)
                 {
                     CurrentArchetype._BaseArchetypeDef.flags = flags;
+                    CurrentArchetype.NotifyChanged();
                     ProjectForm.SetYtypHasChanged(true);
                 }
             }
@@ -143,6 +144,7 @@ namespace CodeWalker.Project.Panels
                 if (CurrentArchetype._BaseArchetypeDef.flags != flags)
                 {
                     CurrentArchetype._BaseArchetypeDef.flags = flags;
+                    CurrentArchetype.NotifyChanged();
                     ProjectForm.SetYtypHasChanged(true);
                 }
             }
@@ -186,6 +188,7 @@ namespace CodeWalker.Project.Panels
             if (CurrentArchetype._BaseArchetypeDef.assetName != hash)
             {
                 CurrentArchetype._BaseArchetypeDef.assetName = hash;
+                CurrentArchetype.NotifyChanged();
                 ProjectForm.SetYtypHasChanged(true);
             }
         }

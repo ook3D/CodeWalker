@@ -237,10 +237,10 @@ Stage 4 is the hardest. If the work has to stop early, stages 2 and 3 are worth 
   an entity that is not picked for 600 frames is forgotten.
 - A material has the row number of its mesh. A draw item holds only its two row numbers (8 B). The archetype table comes with stage 4.
 - Texture places belong to the device, because the descriptor heap does. Windows share them, each with its own count of users.
-- Off-screen checks run on WARP, NVIDIA and AMD. An AMD driver ran only the first of several dispatches in one `ExecuteIndirect`
+- Off-screen checks run on the RTX 5080 and the integrated AMD GPU. An AMD driver ran only the first of several dispatches in one `ExecuteIndirect`
   call, so there is one dispatch per call. Draws are not affected.
-- WARP reads constants for shader threads that have already ended, up to 64 KB behind the start of the buffer, and loses the device
-  if there is no memory. The frame constants therefore always get 64 KB. Later stages that index constants need the same.
+- The software device, which some tests use, reads constants for shader threads that have already ended, up to 64 KB behind the start
+  of the buffer, and is lost if there is no memory. The frame constants therefore always get 64 KB. It is no concern of real GPUs.
 
 ### Stage 3 as built
 
@@ -270,15 +270,200 @@ Stage 4 is the hardest. If the work has to stop early, stages 2 and 3 are worth 
   entities, the map view and orthographic views are not tested, as today.
 - **Failure.** The scene exists also without shadows. If any part of it fails, all draws of the frame go back into the batches in
   their places, and the frame continues on the old path.
-- **Rounding.** On WARP both paths give the same bits. The drivers of real cards optimise the two versions of a pixel shader
+- **Rounding.** The drivers of real cards optimise the two versions of a pixel shader
   differently: in the G-buffer a few samples differ by one step of 255, in forward HDR many by less than one step. Depth is equal.
 - Still done by the CPU for each entity and geometry until stage 4: picking, `TryGetRenderable` with its texture lookups, one row
   comparison per entity, and adding to the lists.
 
+### Stage 4 plan
+
+Written 2026-12-31 from the code at ee46f04, before any product code. "Walk" is `RenderLodManager.Update` followed by the loop in
+`RenderWorld`.
+
+**Decided first: the stored distance.** The walk only writes `ent.Distance` where a LOD test needs it
+(`Renderer.cs:5096`, `:5238`, `:5250`). When a parent is inside its child LOD distance, or an earlier sibling is in range, the
+children keep the number of some earlier frame, or 0. Interior entities always have 0. A test with three children 5, 20 and 40 m
+away, seen from the same place after three different approaches, had stored 0/0/0, 65/0/0 and 65/270/290. Two things use the number:
+the back-to-front order of the forward-alpha list (`ShaderManager.cs:1268`: fences, glass and cloth in bucket 1 or 7) and the 3 km
+limit for shadow casters (`:1093`, `GpuScene.cs:360`). Today's result therefore depends on the way the camera came, and neither a
+GPU pass nor a walk over a part of the tree can repeat it. **The owner chose A on 2026-12-31**, for every drawn entity on both
+paths, interiors included. Map view keeps its one distance for all, and the prefetch reads the current distance too.
+
+| Option | Picture | Cost |
+|---|---|---|
+| **A. Work the distance out for each drawn entity, on both paths (chosen)** | overlapping fences and glass blend in the right order; shadows near the 3 km limit no longer depend on the route | none |
+| B. Keep the full walk on the CPU for the numbers | as today | the walk stays, so most of stage 4 is lost |
+| C. Always 0 for children | repeatable, but alpha is never sorted | none |
+
+**Order.** What is drawn last wins, so the GPU needs the order of the walk without walking.
+
+- The CPU keeps one *order list* of all entities in the tree: root entities as the dictionary lists them (freed places are used
+  again, last first), children in list order, depth first. Then come interiors per MLO in walk order (entities, then entity sets),
+  then space entities. It is stored in pages of 256 places that split when full.
+- `LodManagerAddChild`, `LodManagerRemoveChild`, the root list and `SortDrawOrder` are the only places that change it. A ymap that
+  streams in or out costs its own entities, not the scene: one insertion each, plus the pages touched. A model that arrives costs
+  its rows and one count per page that uses it.
+- On the GPU: visible flags, a prefix sum over the places, one item per visible entity and mesh, a stable radix sort by draw list,
+  then the commands. All steps keep the order. Copies of a mesh are not merged.
+- A draw list is a batch, split where a special object lies between. The CPU knows how many items each can have at most (resident
+  meshes per page), so every list has a fixed place in the command buffer; the count comes from the GPU.
+- Mixed vertex formats must not split lists when the CPU does not know what is visible. So there is **one pipeline per family**:
+  each vertex attribute gets its own vertex buffer slot, the command sets the addresses and strides, and the input assembler converts
+  the same bytes as now. A flag per attribute selects the fixed value of the present 24 variants where a mesh has none.
+- A parent drawn for a missing sibling comes right after its first visible child, as now: the GPU takes the lowest place among the
+  children (`InterlockedMin`) and puts the parent's items behind it.
+
+**Rules.** The passes are those of "Choosing what to draw", with these details from the code:
+
+| Rule | Where it is decided |
+|---|---|
+| children replace a parent only with count > 0 and count >= `numChildren`, so partly connected and empty lists do not | CPU, one bit when the list changes |
+| own distance <= `ChildLodDist` x multiplier, or any child within its own `LodDist` x multiplier | GPU; map view uses one distance for all |
+| only roots are tested against their own `LodDist` | GPU |
+| maximum LOD: roots skipped below it, children not opened at it | GPU, level in the row |
+| view: box, or box of the lights; map view without front clip; interiors not culled in map view and orthographic | GPU, same operations as `Frustum` |
+| null archetype, timed archetype, shadow and reflection proxies | static bits in the row; hours as a 24 bit mask |
+| scripted ymaps, hour and weather of ymaps, hidden map | CPU, per ymap, as now |
+| hidden entities (cutscenes) | small list per frame, mapped to rows |
+| interiors: setting, MLO visible, entity set visible or forced | CPU, one bit per MLO and set |
+| parent drawn while a sibling with an archetype is not ready | GPU, from the ready bit of the archetype; no view test, as now |
+| models with missing textures | ready bit; same condition as `GetArchetypeRenderable` |
+
+**Special entities** keep the CPU's choice in the same frame: animated and UV-animated models, cloth, skinned vertices, hair, water,
+cable, fur, forward-alpha, unknown shaders, models of the selected object, HD lights (box of the lights included), particle effects, MLOs
+and space entities. Each entity counts the special ones below it. The CPU walks only the branches that have any, with the unchanged
+functions, and sends its results along (branch open, entity visible); the GPU uses them instead of its own. So one frame never
+has two opinions about an entity, not even through rounding. Normal meshes of a special entity are still drawn by the GPU.
+
+What cannot be done that way chooses on the CPU for the whole frame, as in stage 3, without a message: display of bounds, collision
+meshes and skeletons for everything in view, the extension selection modes, and an entity that is in the tree twice.
+
+**Everyone else who uses the results of the walk**
+
+| Consumer | Gets |
+|---|---|
+| picking in entity mode | asks when needed, same frame: pages whose bounds the ray hits, then the exact rule for the candidates; same sort and first hit |
+| box selection | one full CPU walk when the box is released |
+| interior collisions and lighting, HD lights, HD/LOD light swap, particle effects | same frame, from the special entities |
+| `VisibleYmaps`, grass, car generators, LOD lights, path and bounds overlays, project window | no change |
+| depth range of the shadow cascades | the GPU reduces the casters' bounds and writes near, far and the constants in the same frame. This replaces the late readback above; only rounding differs. The layer needs a constant buffer that the GPU can write |
+| "LOD parent stuck" report | CPU, for the incomplete parents only |
+| status text counts | readback, 2-3 frames late |
+| old-path fallback | full CPU walk in the same frame |
+
+**Changes.** Entities report instead of being compared.
+
+- `YmapEntityDef` gets `Changed()`: the first report puts the entity into a queue of its scene, further ones do nothing, any thread may
+  call it. The render thread empties the queue at the start of the frame, so an edit shows in the frame it is drawn.
+- Properties (position, rotation, scale, archetype, parent, lights, extensions) report by themselves. Public fields (`LodDist`,
+  `ChildLodDist`, bounds, `_CEntityDef`) have writers in `YmapFile`, the entity and LOD hierarchy panels, the weapon and cutscene code. A
+  test reads the compiled program, as `GpuChangeTests` does, and fails for a writer without a report, also inside `_CEntityDef`.
+- Tree changes, archetype swaps from project files, MLO entity sets and reloaded ymaps come through the same queue. Settings are frame
+  constants.
+
+**Loading and keeping.**
+
+- The archetype row holds the ready bit. Loading or unloading a model or texture changes it at once, so what arrives is drawn in the
+  same frame as today. The CPU polls only archetypes that are needed and not ready.
+- The GPU reports "needed" and "needed soon" per archetype, read 2-3 frames later without waiting. New ones are requested; all are
+  touched in rotation, each at least every 0.4 of the cache time, and every frame if that time is very short. "Needed soon" replaces the
+  prefetch list with the same limit per frame. What leaves the set is not requested again.
+- Before the render thread unloads something, the CPU applies the exact rule to its users with the camera of the last frame. If one was
+  visible, it stays. So a late report cannot remove anything in view.
+- Unloading a texture tells the scene which meshes used it, before its descriptor is free.
+
+**What will differ from today**
+
+1. The distance (option A).
+2. Loading of a model that was neither visible nor "soon" starts 2-3 frames later, as already accepted in this design. Drawing it does not.
+3. Batches with a new shader name join when their first model is ready, not when it is first seen. This can change which of two
+   surfaces in the same place wins if they have different shaders; it already depends on the route today. Both paths use the same rule.
+4. Counts in the status text are 2-3 frames late.
+5. An entity whose model has no lights gets an empty list of them, once the model was searched. The view test took that for lights in a
+   point at the origin of the world, so near the origin everything drawn before counted as in view. Now only a list with lights in it
+   counts, by one rule for the walk, interiors and the GPU (`YmapEntityDef.HasLights`; the coordinator's decision, 2026-12-31). So near
+   the origin objects out of view lose the shadows that they only cast by accident. Stage 7 brings shadows from out of view back on
+   purpose, and everywhere.
+
+**Found on the way: root signatures and AMD.** Compute shaders of this stage read up to 10 tables and write up to 8. When the draws of
+the shadows got the same larger root signature (42 numbers instead of 26), 17 tests hung AMD's integrated GPU; the debug layer and
+the RTX 5080 saw nothing. All that hung draw shadows with textures. The two that passed draw shadows through the same commands without
+any. The rest of the draw is as in stage 3: commands, states and barriers are the same code, and the rows, 8 bytes longer, had passed
+on AMD before. With the old layout back for draws, and the large one for compute only, all pass. This proves which change caused it. It
+does not prove what the driver does wrong. It fits that a root signature that does not fit the registers lies in memory, which the driver
+has to write again for each command that changes root arguments, and that the pointer to the textures, the last argument, got lost there.
+So: draws made by the GPU keep a small layout (a test checks 26 and 18 numbers), with what commands change in front.
+
+The owner also decided on 2026-12-31 that `ProjectForm.GetVisibleYmaps` belongs to this stage: its loop over all entities of the
+active ymaps runs only for what changed.
+
+**How much stays on the CPU.** In the existing city measurement about 9 in 10 of the 516 visible entities are LOD, SLOD or plants by
+name. That suggests few special ones but does not prove it: the number of specials was not recorded. Interiors and night scenes have more
+lights and so more special entities. There, only the branches with lights are walked.
+
+**Order of work.** (1) Reports, persistent rows and order list, while the CPU still chooses; (2) one pipeline per family; (3) choice on the
+GPU with special entities; (4) picking, shadow range, readback and caches; (5) remove the comparisons per frame; (6)
+`ProjectForm.GetVisibleYmaps` works on changes. Each step passes all tests on its own and can be committed. There is no live comparison
+option; comparing the two choices is for tests only.
+
+### Stage 4 as built
+
+Follows the plan above. What is worth knowing, and what came out differently:
+
+- **Who decides.** For all normal entities the GPU decides the LOD, the view, the time of day, proxies, hidden entities, whether a
+  parent stands in for children that are still loading, and the order; it writes the draw commands, the shadow lists and the depth range
+  of the cascades. The files are `GpuWorld*.cs`, `WorldTree.cs`, `DrawOrder.cs`, `WorldRows.cs` and `RendererWorld.cs`; the shaders are
+  `GpuWorld*CS`, `GpuSort*CS` and `GpuScanCS`.
+- **What the CPU does in a still frame:** walk the branches with special entities, touch the models in turn (at least 32 per frame, or as
+  many as the cache time needs), look at 64 incomplete parents for the "LOD parent stuck" report, and build the draw lists from counts per
+  batch and page. A test counts the entities it looks at: with 200 or 4000 normal ones beside 7 special ones the number is the same, and
+  no normal model is compared with its rows.
+- **Reports.** `NotifyChanged()` on entities and archetypes puts them into a queue once; any thread may call it. Without a world view it is
+  one null check. `GpuChangeTests` reads the compiled program and names any method that writes to a field the scene looks at and does
+  not report it afterwards. Elements of arrays are not covered by that test.
+- **The comparisons per frame** (step 5) are gone wherever the GPU picks. They remain for the frames in which the CPU picks, because the
+  entities are submitted one by one there.
+- **The CPU still picks the whole frame**, without a message, for bounds, collision meshes or skeletons of everything in view, the two
+  extension selection modes, an entity that is in the tree twice or belongs to another view, more than about a million resident meshes
+  (copies counted), more than 4095 draw lists, or more than about two million commands.
+- **The project window** (step 6). `ProjectArchetypes` looks at the entities of a ymap only if that is new in the view, has another list of
+  entities, had an archetype or its name changed (`YmapFile.ArchetypeChanges`), or if other archetypes are known
+  (`GameFileCache.ArchetypesVersion`). The name of an archetype in a ytyp was never part of the lookup and is not now. The small loop over
+  MLO instances still runs in each frame. Swaps show in the same frame as before. It uses no lock but the one it had.
+- **Picking with the mouse** asks for what lies under the ray. Of entities at exactly the same distance the first one drawn is hit now;
+  before, that was left to the sort. The box selection waits for the frame that is being drawn.
+- **Unloading.** Before the caches free a model or texture, the exact rule is applied to its users with the camera of the frame that was
+  just drawn. The report of the GPU is not involved, so it may be as late as it likes.
+- **Shadows** differ from the CPU path only by rounding of the depth range: less than 1e-5 of the depth in all tests on
+  both GPUs.
+- **Objects submitted before the world** (props, vehicles and weapons of a cutscene) become normal CPU objects in a frame in which the GPU
+  picks, because the GPU only culls shadows of what is in the world tree. The CPU then draws their shadows as well. In all other frames
+  they take the way of stages 1 to 3. Either way each of them casts one shadow.
+- **Interiors without visible contents** keep a page of the draw order. The entries of a new or freed page say "nothing".
+- **Many roots coming back at once** are put into the tree in the order of the root list, in one pass.
+- **Locks.** The tree reads the entity lists of ymaps, interiors and entity sets while a frame is drawn, so whoever changes one takes
+  `RenderSyncRoot` first and `ProjectSyncRoot` after it, never the other way round. `WhoeverChangesAListOfEntitiesWaitsForTheFrame` reads
+  the compiled program and names every caller that does not.
+- **After a failure** the CPU path takes over for the rest of the session. The tree and all lists that belong to the GPU's choice are
+  released at once.
+- **Known, and the same on both paths:** if two entities of a ymap are removed before the next frame, the hierarchy only hears of the
+  second. A first one without a parent stays visible. If it had children, the CPU also picks from then on, because they are in the tree
+  twice.
+- **If a list were too short** (the CPU works out the greatest possible size), the GPU leaves the rest out, never writes past the end, and
+  the CPU takes over when it reads that 2-3 frames later. This is a safety net: nothing is known that leads to it.
+- **Command memory** follows the resident meshes, not the visible ones: 172 bytes for each mesh of each loaded entity, more where a batch is
+  cut by special objects.
+- **The map view** still has one loop over the entities on the CPU, in `RenderWorldAdjustMapViewCamera`. It was left as it is.
+- **A fault that was already there** came up in the tests: ordinary constants could lie at the very end of an upload page, where the
+  software device reads past them. Each page has 64 KB behind it now.
+
 ## Checking without captures or speed runs
 
-The existing CPU code is the reference. Tests in `CodeWalker.WinForms.Tests/Direct3D12/` run on the software device (WARP) with the
-debug layer on, without a window or game files:
+The existing CPU code is the reference. Tests in `CodeWalker.WinForms.Tests/Direct3D12/` run on the RTX 5080 and the integrated AMD GPU
+with the debug layer on, without a window or game files. The owner decided on 2026-12-31 that the software device (WARP) is not a GPU:
+what passes there proves nothing, and it is ignored as a target. It keeps two uses, to protect the screen of the owner: faults made on
+purpose, and one short first run of a new or changed shader or layout before that goes to real hardware. Tests of rules on the CPU that
+only need some device may use it as well.
 
 | Check | How |
 |---|---|
@@ -295,19 +480,18 @@ Comparisons within a tiny distance of a boundary may differ and are left out, si
 **What this cannot show:**
 
 - **Speed.** No claim here is measured. Whether it is faster, on which GPUs, and by how much stays unknown until someone runs it.
-- Behaviour of real AMD, Intel and NVIDIA drivers; WARP is forgiving.
+- Behaviour of other GPUs and drivers than the two it was tested on, and of any Intel GPU.
 - That real game scenes look the same. The tests cover the rules, not every asset. You would notice first, in normal use.
 - Video memory use and stutter while flying.
 
-A debug option can run both selections on a live scene and log entities on which they disagree. It takes no pictures or
-timings, and is the best check for stage 4. It would be a debugging aid for that stage, not a way to choose the path.
+Both selections are compared in tests only; there is no option for it in the program (decided for stage 4).
 
 ## Risks
 
 | Risk | Answer |
 |---|---|
 | A material rule is lost in stage 3 (tint, weapon, wetness, decal modes) | one shader family per commit; unknown shaders fall back to the old path |
-| LOD differs from today, so models double up or vanish | the CPU version stays as the test reference; live comparison option |
+| LOD differs from today, so models double up or vanish | the CPU version stays as the test reference |
 | A GPU fault now takes down the whole device instead of one draw | bounds checks in the shaders, debug layer in tests, slot reuse only after the fence |
 | Stale rows after an edit or unload | one owner per table; caches must report every release to `GpuScene` |
 | Two draw paths to maintain | stage 8 removes the old world path; the viewers' path has to stay anyway |
@@ -324,6 +508,8 @@ timings, and is the best check for stage 4. It would be a debugging aid for that
 | 4 | Should distant models use their medium and low versions? The world view always draws the high one today (`Renderer.cs:3999`) | **no** (default, not objected to); an editor should show the full model |
 | 5 | Leave skeletons, particle simulation, water and hair on the CPU-driven path? | **yes, decided by the owner**: they stay as they are |
 | 6 | When is the old world path removed? | **after you have used the new one in normal work and say so.** Until then it is internal code without a toggle (**decided by the owner**, 2026-12-30); rollback is by git commit |
+| 7 | The stored distance depends on the route of the camera. Which one counts? | **the current one, for every drawn entity on both paths, decided by the owner** (2026-12-31) |
+| 8 | Does the loop of the project window over all entities belong to stage 4? | **yes, decided by the owner** (2026-12-31), as its last step |
 
 ## Sources
 

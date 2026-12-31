@@ -27,19 +27,26 @@ public enum TestAdapter
 public sealed class AdapterDataAttribute : DataAttribute
 {
     private readonly TestAdapter adapter;
+    private readonly object[] more;
 
-    public AdapterDataAttribute(TestAdapter adapter)
+    /// <param name="more">Further arguments of the test.</param>
+    public AdapterDataAttribute(TestAdapter adapter, params object[] more)
     {
         this.adapter = adapter;
+        this.more = more;
         if (adapter != TestAdapter.Warp && UpscalerDataAttribute.adapters.Value.All(found => found.Vendor != (int)adapter))
         {
             Skip = $"There is no GPU of this kind: {adapter}.";
+        }
+        else if (!HardwareGuard.IsWanted((int)adapter))
+        {
+            Skip = $"This run leaves out {adapter}.";
         }
     }
 
     public override IEnumerable<object[]> GetData(MethodInfo testMethod)
     {
-        yield return [adapter];
+        yield return [adapter, .. more];
     }
 }
 
@@ -48,12 +55,18 @@ internal sealed class TestDevice : IDisposable
 {
     private readonly List<string> diagnostics = [];
 
+    public readonly TestAdapter Adapter;
     public readonly Device Device;
     public DeviceContext Context => Device.ImmediateContext;
     public bool ExpectMessages { get; set; }
 
     public TestDevice(TestAdapter adapter, int descriptors = 65536)
     {
+        if (adapter != TestAdapter.Warp)
+        {
+            HardwareGuard.Check((int)adapter);
+        }
+        Adapter = adapter;
         Device.Diagnostic += Diagnose;
         Device = new Device(adapter == TestAdapter.Warp ? DriverType.Warp : DriverType.Hardware, DeviceCreationFlags.Debug, descriptors, DescriptorRing.MaximumSize,
             found => adapter == TestAdapter.Warp || found.VendorId == (uint)adapter);

@@ -4970,8 +4970,12 @@ namespace CodeWalker
         {
             if (!MouseSelectEnabled) return;
             
-            var renderedDrawables = Renderer.RenderedDrawables;
-            if (renderedDrawables == null || renderedDrawables.Count == 0) return;
+            var renderedDrawables = new List<RenderedDrawable>();
+            Renderer.GetRenderedDrawables(renderedDrawables, camera.MouseRay);
+            if (renderedDrawables.Count == 0)
+            {
+                return;
+            }
             
             // pre calculate camera position
             var cameraPos = camera.Position;
@@ -4993,11 +4997,8 @@ namespace CodeWalker
                 }
             }
             
-            // sort only entities by distance
-            entitiesWithDrawables.Sort((a, b) => a.distSq.CompareTo(b.distSq));
-            
-            // process sorted entities first
-            foreach (var (rd, _) in entitiesWithDrawables)
+            // process entities first, sorted by distance (the first one drawn counts if several are at the same place)
+            foreach (var (rd, _) in entitiesWithDrawables.OrderBy(item => item.distSq))
             {
                 UpdateMouseHits(rd.Drawable, rd.Archetype, rd.Entity);
                 if (CurMouseHit.HasHit) break;
@@ -6579,24 +6580,13 @@ namespace CodeWalker
             float maxSY = Math.Max(BoxSelectStart.Y, BoxSelectEnd.Y);
 
             var items = new List<MapSelection>();
-            RenderedDrawable[]? drawableSnapshot = null;
-
-            try
+            var drawableSnapshot = new List<RenderedDrawable>();
+            lock (Renderer.RenderSyncRoot)
             {
-                var list = Renderer.RenderedDrawables;
-                if (list != null)
-                {
-                    int count = list.Count;
-                    drawableSnapshot = new RenderedDrawable[count];
-                    for (int i = 0; i < count && i < list.Count; i++)
-                    {
-                        drawableSnapshot[i] = list[i];
-                    }
-                }
+                Renderer.GetRenderedDrawables(drawableSnapshot);
             }
-            catch { }
 
-            if (drawableSnapshot != null)
+            if (drawableSnapshot.Count > 0)
             {
                 var viewDir = camera.ViewDirection;
                 var camPos = camera.Position;
@@ -8778,13 +8768,18 @@ namespace CodeWalker
             //project not open, or entity not selected there, just remove the entity from the ymap/mlo...
             var ymap = ent.Ymap;
             var instance = ent.MloParent?.MloInstance;
+            var removed = false;
             if (ymap == null)
             {
                 if (instance != null)
                 {
                     try
                     {
-                        if (!instance.DeleteEntity(ent))
+                        lock (RenderSyncRoot) //don't try to do this while rendering...
+                        {
+                            removed = instance.DeleteEntity(ent);
+                        }
+                        if (!removed)
                         {
                             SelectItem(null);
                         }
@@ -8794,8 +8789,13 @@ namespace CodeWalker
                         MessageBox.Show("Unable to remove entity..." + Environment.NewLine + e.Message);
                     }
                 }
+                return;
             }
-            else if (!ymap.RemoveEntity(ent))
+            lock (RenderSyncRoot) //don't try to do this while rendering...
+            {
+                removed = ymap.RemoveEntity(ent);
+            }
+            if (!removed)
             {
                 MessageBox.Show("Unable to remove entity.");
             }

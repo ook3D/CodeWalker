@@ -103,6 +103,177 @@ public sealed class GpuChangeTests
         Assert.True(forgetful.Count == 0, "These have to call RenderableGeometry.Changed, or the world view does not show it: " + string.Join("; ", forgetful));
     }
 
+    /// <summary>
+    /// The entities, archetypes and interiors of the world view report what happens to them, and the GPU keeps drawing what
+    /// it was told last. The properties report it themselves, but not the fields, nor what is inside of a structure or array.
+    /// </summary>
+    [Fact]
+    public void WhoeverWritesToAnEntityOrArchetypeReportsIt()
+    {
+        // What the scene and the choice look at, other than properties that report it.
+        Dictionary<Type, string[]> watched = new()
+        {
+            [typeof(YmapEntityDef)] =
+            [
+                nameof(YmapEntityDef.BBMin), nameof(YmapEntityDef.BBMax), nameof(YmapEntityDef.BBCenter), nameof(YmapEntityDef.BBExtent),
+                nameof(YmapEntityDef.BSCenter), nameof(YmapEntityDef.BSRadius), nameof(YmapEntityDef.LodDist), nameof(YmapEntityDef.ChildLodDist),
+                nameof(YmapEntityDef.LightsBBCenter), nameof(YmapEntityDef.LightsBBExtent), nameof(YmapEntityDef._CEntityDef),
+            ],
+            [typeof(CEntityDef)] =
+            [
+                nameof(CEntityDef.flags), nameof(CEntityDef.lodLevel), nameof(CEntityDef.lodDist), nameof(CEntityDef.childLodDist), nameof(CEntityDef.numChildren),
+                nameof(CEntityDef.tintValue), nameof(CEntityDef.ambientOcclusionMultiplier), nameof(CEntityDef.artificialAmbientOcclusion),
+            ],
+            [typeof(Archetype)] = [nameof(Archetype._BaseArchetypeDef)],
+            [typeof(CBaseArchetypeDef)] = [nameof(CBaseArchetypeDef.flags), nameof(CBaseArchetypeDef.assetName)],
+            // for the light in the rooms
+            [typeof(MCMloRoomDef)] = [nameof(MCMloRoomDef._Data), nameof(MCMloRoomDef.AttachedObjects), nameof(MCMloRoomDef.Index), nameof(MCMloRoomDef.BBMin_CW), nameof(MCMloRoomDef.BBMax_CW)],
+            [typeof(CMloRoomDef)] = [nameof(CMloRoomDef.bbMin), nameof(CMloRoomDef.bbMax), nameof(CMloRoomDef.blend), nameof(CMloRoomDef.timecycleName), nameof(CMloRoomDef.secondaryTimecycleName)],
+            [typeof(MCMloPortalDef)] = [nameof(MCMloPortalDef._Data), nameof(MCMloPortalDef.AttachedObjects)],
+            [typeof(CMloPortalDef)] = [nameof(CMloPortalDef.roomFrom), nameof(CMloPortalDef.roomTo)],
+            [typeof(MCMloEntitySet)] = [nameof(MCMloEntitySet.Locations), nameof(MCMloEntitySet.Entities), nameof(MCMloEntitySet.ForceVisible)],
+        };
+        // Those work on something that no world view knows yet, or that is only used for asking, or leave the report to the caller.
+        string[] free =
+        [
+            "MloArchetype.FixPortalIndexes", "MloArchetype.FixRoomIndexes", // only for RemoveEntity, which reports it
+            "RenderLodManager.GetLevels", // has an entity of its own
+            "ProjectForm.NewArchetype", "ProjectForm.NewArchetypesFromYdrs", // new ones
+        ];
+        var methods = new[] { typeof(YmapEntityDef).Assembly, typeof(Renderer).Assembly }.SelectMany(assembly => assembly.GetTypes())
+            .SelectMany(type => type.GetMethods(Everything).Cast<MethodBase>().Concat(type.GetConstructors(Everything)))
+            .Select(method => (Method: method, Code: Read(method))).ToList();
+
+        // What reports a change when it is called.
+        Type[] reporters = [typeof(YmapEntityDef), typeof(Archetype), typeof(TimeArchetype), typeof(MloArchetype), typeof(MloInstanceData), typeof(MloInstanceEntitySet)];
+        var reports = new HashSet<MemberInfo>();
+        while (methods.Count(item => reporters.Contains(item.Method.DeclaringType) && !item.Method.IsConstructor
+            && item.Code.Any(call => call.Member != null && (call.Member.Name == nameof(YmapEntityDef.NotifyChanged) || reports.Contains(call.Member)))
+            && reports.Add(item.Method)) > 0)
+        {
+        }
+
+        var writers = new List<string>();
+        var forgetful = new List<string>();
+        foreach (var (method, code) in methods)
+        {
+            // Nobody can know what is being constructed. A definition cannot report anything, so whoever writes to it has to.
+            if (method.IsConstructor || watched.Keys.Any(type => type == method.DeclaringType && type != typeof(YmapEntityDef) && type != typeof(Archetype)))
+            {
+                continue;
+            }
+            var written = new SortedSet<string>(StringComparer.Ordinal);
+            var last = -1;
+            Type? holder = null;
+            for (var i = 0; i < code.Count; i++)
+            {
+                var (operation, member) = code[i];
+                if (operation == OpCodes.Ldflda)
+                {
+                    holder = member!.DeclaringType;
+                }
+                if (member?.DeclaringType is not { } type || !watched.TryGetValue(type, out var names) || !names.Contains(Name(member))
+                    || !(operation == OpCodes.Stfld || (member is MethodBase && member.Name.StartsWith("set_"))))
+                {
+                    continue;
+                }
+                if (!type.IsValueType || (holder != null && watched.ContainsKey(holder)))
+                {
+                    written.Add($"{type.Name}.{Name(member)}");
+                    last = i;
+                }
+            }
+            if (written.Count == 0)
+            {
+                continue;
+            }
+            writers.Add($"{method.DeclaringType!.Name}.{method.Name}");
+            if (!free.Contains(writers[^1]) && !code.Skip(last).Any(call => call.Member != null && (call.Member.Name == nameof(YmapEntityDef.NotifyChanged) || reports.Contains(call.Member))))
+            {
+                forgetful.Add($"{writers[^1]}: {string.Join(", ", written)}");
+            }
+        }
+        Assert.True(forgetful.Count == 0, "These have to call NotifyChanged, or the world view does not show it:\n" + string.Join("\n", forgetful));
+        Assert.InRange(writers.Count, 20, 80); // so that the test is known to find any
+        Assert.Equal([], free.Except(writers));
+    }
+
+    /// <summary>
+    /// The frame walks over the lists of entities, so an editor that changes one has to wait until it is drawn. Without a world
+    /// view there is nothing to wait for, so it is enough if a method has one call that does.
+    /// </summary>
+    [Fact]
+    public void WhoeverChangesAListOfEntitiesWaitsForTheFrame()
+    {
+        (Type Type, string[] Names)[] changes =
+        [
+            (typeof(YmapFile), [nameof(YmapFile.AddEntity), nameof(YmapFile.RemoveEntity)]),
+            (typeof(MloInstanceData), [nameof(MloInstanceData.AddEntity), nameof(MloInstanceData.DeleteEntity), nameof(MloInstanceData.AddEntitySet), nameof(MloInstanceData.DeleteEntitySet), "set_Entities", "set_EntitySets"]),
+            (typeof(MloInstanceEntitySet), [nameof(MloInstanceEntitySet.AddEntity), nameof(MloInstanceEntitySet.DeleteEntity), "set_Entities"]),
+            (typeof(MloArchetype), [nameof(MloArchetype.AddEntity), nameof(MloArchetype.RemoveEntity), nameof(MloArchetype.AddEntitySet), nameof(MloArchetype.RemoveEntitySet)]),
+        ];
+        var callers = new SortedSet<string>(StringComparer.Ordinal);
+        var waiting = new HashSet<string>();
+        foreach (var method in typeof(Renderer).Assembly.GetTypes().SelectMany(type => type.GetMethods(Everything)))
+        {
+            var (asked, locked) = (false, false);
+            foreach (var (_, member) in Read(method))
+            {
+                if (member is not MethodBase { DeclaringType: { } type } called)
+                {
+                    continue;
+                }
+                if (called.Name == "get_RenderSyncRoot")
+                {
+                    asked = true;
+                }
+                else if (type == typeof(Lock) && called.Name == nameof(Lock.EnterScope))
+                {
+                    (asked, locked) = (false, asked);
+                }
+                else if (type == typeof(Lock.Scope))
+                {
+                    locked = false;
+                }
+                else if (changes.Any(change => change.Type == type && change.Names.Contains(called.Name)))
+                {
+                    var name = $"{method.DeclaringType!.Name}.{method.Name}: {type.Name}.{called.Name}";
+                    callers.Add(name);
+                    if (locked)
+                    {
+                        waiting.Add(name);
+                    }
+                }
+            }
+        }
+        Assert.InRange(callers.Count, 10, 40); // so that the test is known to find any
+        Assert.True(callers.All(waiting.Contains), "These have to take RenderSyncRoot:\n" + string.Join("\n", callers.Except(waiting)));
+    }
+
+    /// <summary>An open project only looks again at the archetypes of a map if one of these was counted there.</summary>
+    [Fact]
+    public void OnlyTheEntityItselfChangesItsArchetypeName()
+    {
+        var writers = new List<string>();
+        foreach (var method in new[] { typeof(YmapEntityDef).Assembly, typeof(Renderer).Assembly }.SelectMany(assembly => assembly.GetTypes()).SelectMany(type => type.GetMethods(Everything)))
+        {
+            Type? holder = null;
+            foreach (var (operation, member) in Read(method))
+            {
+                if (operation == OpCodes.Ldflda)
+                {
+                    holder = member!.DeclaringType;
+                }
+                if ((operation == OpCodes.Stfld && member!.DeclaringType == typeof(YmapEntityDef) && member.Name == nameof(YmapEntityDef._CEntityDef))
+                    || (holder == typeof(YmapEntityDef) && member?.DeclaringType == typeof(CEntityDef) && Name(member) == nameof(CEntityDef.archetypeName) && (operation == OpCodes.Stfld || member.Name.StartsWith("set_"))))
+                {
+                    writers.Add($"{method.DeclaringType!.Name}.{method.Name}");
+                }
+            }
+        }
+        Assert.Equal(["YmapEntityDef.SetArchetypeName", "YmapEntityDef.set_CEntityDef"], writers.Distinct().Order(StringComparer.Ordinal));
+    }
+
     [Fact]
     public void NothingElseGoesIntoTheRowsOfAGeometry()
     {
@@ -110,7 +281,7 @@ public sealed class GpuChangeTests
         string[] known =
         [
             "BasicShader.AlphaScale", "BasicShader.RenderMode", "BasicShader.RenderTextureSampler", "BasicShader.SpecularEnable",
-            "Entry.Data", // of trees_lod2, which is made again in each frame
+            "Entry.Data", // of trees_lod2, which is looked at in each frame
             "MetaHash.Hash", "MetaHash.op_Implicit",
             "PedMaterial.HairShaders", // never changes
             "RenderableCacheItem`1.IsLoaded", "RenderableCacheItem`1.Key", "RenderableTexture.ShaderResourceView",

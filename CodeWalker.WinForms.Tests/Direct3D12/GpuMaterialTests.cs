@@ -207,7 +207,7 @@ public sealed class GpuMaterialTests(ITestOutputHelper output)
                     break;
                 }
             }
-            Assert.Equal(model.UseTransform, row.HasTransforms != 0);
+            Assert.Equal(model.UseTransform, row.Vertex.HasFlag(VertexFlags.Transform));
             if (model.UseTransform)
             {
                 Same(Matrix.Transpose(model.Transform), row.Transform, "transform");
@@ -226,7 +226,7 @@ public sealed class GpuMaterialTests(ITestOutputHelper output)
     {
         Assert.Equal(512, Marshal.SizeOf<MaterialConstants>());
         Assert.Equal(80, Marshal.SizeOf<EntityDrawRow>());
-        Assert.Equal(IndirectCommands.MaterialDrawStride, 19 * sizeof(uint));
+        Assert.Equal(IndirectCommands.MaterialDrawStride, 43 * sizeof(uint));
         // The constants of the pixel shaders end before the numbers of the textures, and nothing of a vertex shader overlaps.
         Assert.InRange(Marshal.SizeOf<BasicShaderPSGeomVars>(), 16, 240);
         Assert.InRange(Marshal.SizeOf<TerrainShaderPSGeomVars>(), 16, 240);

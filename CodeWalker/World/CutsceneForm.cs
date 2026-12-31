@@ -1774,7 +1774,7 @@ namespace CodeWalker.World
         {
 
             HideEntity = new YmapEntityDef();
-            HideEntity._CEntityDef.archetypeName = hid.cName;
+            HideEntity.SetArchetypeName(hid.cName);
             HideEntity.SetPosition(hid.vPosition);
 
         }

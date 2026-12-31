@@ -198,6 +198,16 @@ namespace CodeWalker.Rendering
 
         private int firstUnloadCache;
 
+        /// <summary>
+        /// Says for a model or a texture whether it is drawn by somebody who does not ask for it in each frame. Such a thing is
+        /// never unloaded. Only looked at when nobody has asked for longer than the cache time.
+        /// </summary>
+        internal void SetUses(Func<Renderable, bool> isModelShown, Func<RenderableTexture, bool> isTextureShown)
+        {
+            renderables.IsShown = isModelShown;
+            textures.IsShown = isTextureShown;
+        }
+
         public void RenderThreadSync()
         {
             if (currentDevice == null) return;
@@ -313,6 +323,7 @@ namespace CodeWalker.Rendering
         public long CacheLimit;
         public long CacheUse = 0;
         public double CacheTime;
+        internal Func<TVal, bool>? IsShown;
         public int LoadedCount = 0;//temporary, per loop
         private long LastFrameTime = 0; //frame clock in DateTime binary form, advanced by RenderThreadSync
         private long lastSyncStamp = Stopwatch.GetTimestamp();
@@ -470,7 +481,13 @@ namespace CodeWalker.Rendering
                 // Disposal is budgeted across frames. The camera may have returned since
                 // the content thread selected this item; keep its GPU resources in that case.
                 var lastUse = DateTime.FromBinary(Interlocked.Read(ref item.LastUseTime));
-                if ((frameTime - lastUse).TotalSeconds <= CacheTime)
+                var isUsed = (frameTime - lastUse).TotalSeconds <= CacheTime;
+                if (!isUsed && (IsShown?.Invoke(item) == true))
+                {
+                    Interlocked.Exchange(ref item.LastUseTime, frameTime.ToBinary());
+                    isUsed = true;
+                }
+                if (isUsed)
                 {
                     retainedItems.Enqueue(item);
                     unloaded++;

@@ -60,7 +60,8 @@ public sealed class UpscalerDataAttribute : DataAttribute
         {
             return "There is no NVIDIA RTX GPU.";
         }
-        return adapters.Value.Any(adapter => gpu == Gpu.First || adapter.Vendor == (int)gpu) ? null : $"There is no GPU of this kind: {gpu}.";
+        var vendor = adapters.Value.Select(adapter => adapter.Vendor).FirstOrDefault(vendor => gpu == Gpu.First || vendor == (int)gpu);
+        return vendor == 0 ? $"There is no GPU of this kind: {gpu}." : HardwareGuard.IsWanted(vendor) ? null : $"This run leaves out {gpu}.";
     }
 
     private static (int, string)[] GetAdapters()
@@ -309,6 +310,7 @@ public sealed class UpscalerTests(ITestOutputHelper output)
 
     private static Device CreateDevice(Gpu gpu)
     {
+        HardwareGuard.Check((int)gpu);
         return new Device(DriverType.Hardware, DeviceCreationFlags.Debug, 65536, DescriptorRing.MaximumSize, adapter => gpu == Gpu.First || adapter.VendorId == (uint)gpu);
     }
 
@@ -460,6 +462,7 @@ public sealed class UpscalerTests(ITestOutputHelper output)
         using (var view = new View(gpu, GetMode(type, UpscaleQuality.Quality)))
         {
             view.DrawFrames(3, usual);
+            using var expected = HardwareGuard.ExpectLoss();
             using (var native = view.Device.Native.QueryInterface<Vortice.Direct3D12.ID3D12Device5>())
             {
                 native.RemoveDevice();

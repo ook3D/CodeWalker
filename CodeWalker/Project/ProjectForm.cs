@@ -112,6 +112,7 @@ namespace CodeWalker.Project
         private Dictionary<string, TrainTrack> visibletrains = new Dictionary<string, TrainTrack>();
         private Dictionary<string, YmtFile> visiblescenarios = new Dictionary<string, YmtFile>();
         private Dictionary<uint, YmapEntityDef> visiblemloentities = new Dictionary<uint, YmapEntityDef>();
+        private ProjectArchetypes? projectarchetypes;
         private Dictionary<uint, RelFile> visibleaudiofiles = new Dictionary<uint, RelFile>();
 
         private Dictionary<uint, YbnFile> projectybns = new Dictionary<uint, YbnFile>();//used for handling interior ybns
@@ -3960,12 +3961,19 @@ namespace CodeWalker.Project
                 set._Data.name = JenkHash.GenHash("NewEntitySet");
             }
 
-            mlo.AddEntitySet(set);
-
             var mloInstance = TryGetMloInstance(mlo);
-            if (mloInstance != null)
+            if (WorldForm != null)
             {
-                mloInstance.AddEntitySet(set);
+                lock (WorldForm.RenderSyncRoot) //don't try to do this while rendering...
+                {
+                    mlo.AddEntitySet(set);
+                    mloInstance?.AddEntitySet(set);
+                }
+            }
+            else
+            {
+                mlo.AddEntitySet(set);
+                mloInstance?.AddEntitySet(set);
             }
 
             ProjectExplorer?.AddMloEntitySetTreeNode(set);
@@ -4159,12 +4167,19 @@ namespace CodeWalker.Project
                 return true;
             }
 
-            mlo.RemoveEntitySet(CurrentMloEntitySet);
-
             var mloInstance = TryGetMloInstance(mlo);
-            if (mloInstance != null)
+            if (WorldForm != null)
             {
-                mloInstance.DeleteEntitySet(CurrentMloEntitySet);
+                lock (WorldForm.RenderSyncRoot) //don't try to do this while rendering...
+                {
+                    mlo.RemoveEntitySet(CurrentMloEntitySet);
+                    mloInstance?.DeleteEntitySet(CurrentMloEntitySet);
+                }
+            }
+            else
+            {
+                mlo.RemoveEntitySet(CurrentMloEntitySet);
+                mloInstance?.DeleteEntitySet(CurrentMloEntitySet);
             }
 
             ProjectExplorer?.RemoveMloEntitySetTreeNode(CurrentMloEntitySet);
@@ -7517,7 +7532,11 @@ namespace CodeWalker.Project
 
             lock (projectsyncroot)
             {
-                if (CurrentProjectFile == null) return;
+                if (CurrentProjectFile == null)
+                {
+                    projectarchetypes = null;
+                    return;
+                }
                 var hasymapytyp = ((CurrentProjectFile.YmapFiles.Count > 0) || (CurrentProjectFile.YtypFiles.Count > 0));
                 if (renderitems && hasymapytyp)
                 {
@@ -7536,26 +7555,13 @@ namespace CodeWalker.Project
                         }
                     }
 
+                    projectarchetypes ??= new ProjectArchetypes(GameFileCache);
+                    projectarchetypes.Update(ymaps.Values);
+
                     visiblemloentities.Clear();
-                    foreach (var kvp in ymaps)//TODO: improve performance
+                    foreach (var kvp in ymaps)
                     {
                         var ymap = kvp.Value;
-                        if (ymap.AllEntities != null)//THIS IS TERRIBLE! EATING ALL FPS
-                        {
-                            foreach (var ent in ymap.AllEntities)//WHYYYY - maybe only do this after loading/editing ytyp!
-                            {
-                                var arch = GameFileCache.GetArchetype(ent._CEntityDef.archetypeName);
-                                if ((arch != null) && (ent.Archetype != arch))
-                                {
-                                    ent.SetArchetype(arch); //swap archetype to project one...
-                                    if (ent.IsMlo)
-                                    {
-                                        ent.MloInstance?.InitYmapEntityArchetypes(GameFileCache);
-                                    }
-                                }
-
-                            }
-                        }
                         if (ymap.MloEntities != null)
                         {
                             foreach (var mloDef in ymap.MloEntities)
@@ -7565,6 +7571,10 @@ namespace CodeWalker.Project
                             }
                         }
                     }
+                }
+                else
+                {
+                    projectarchetypes = null;
                 }
             }
         }

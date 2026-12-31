@@ -48,6 +48,8 @@ namespace CodeWalker.Rendering
         public Vector4 Column1;
         public Vector4 Column2;
         public Vector4 Column3;
+        /// <summary>See <see cref="VertexSlots"/>.</summary>
+        public ulong Attributes;
     }
 
     /// <summary>What the commands of the world view need to know about an entity. Has the same row number as it.</summary>
@@ -103,7 +105,7 @@ namespace CodeWalker.Rendering
 
         /// <summary>By the register that the texture has on the old path.</summary>
         [FieldOffset(240)] public TextureNumbers PixelTextures;
-        [FieldOffset(304)] public uint HasTransforms;
+        [FieldOffset(304)] public VertexFlags Vertex;
         [FieldOffset(308)] public uint TintTexture;
         [FieldOffset(312)] public float TintHeight;
         [FieldOffset(316)] public uint TintWraps;

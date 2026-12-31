@@ -684,12 +684,14 @@ namespace CodeWalker.Project.Panels
                     if (ent._CEntityDef.numChildren != actual)
                     {
                         ent._CEntityDef.numChildren = actual;
+                        ent.NotifyChanged();
                         changed = true;
                     }
                     if ((actual > 0) && (ent._CEntityDef.childLodDist != maxdist))
                     {
                         ent._CEntityDef.childLodDist = maxdist;
                         ent.ChildLodDist = (maxdist > 0) ? maxdist : (ent.LodDist * 0.5f);
+                        ent.NotifyChanged();
                         changed = true;
                     }
                     if (changed && (ent.Ymap != null))

@@ -16,18 +16,72 @@ public class Archetype
     public CBaseArchetypeDef _BaseArchetypeDef;
     public CBaseArchetypeDef BaseArchetypeDef => _BaseArchetypeDef; // for browsing.
 
-    public MetaHash Hash { get; set; }
+    /// <summary>Is told of what changes, or null if no world view shows entities of this archetype.</summary>
+    public volatile IWorldObserver? Observer;
+
+    /// <summary>
+    /// Has to be called after a change to one of the fields, or inside of one of the lists, that decide how entities are drawn:
+    /// flags, asset name, active hours, and the rooms, portals and entity sets of an interior. The properties call it themselves.
+    /// </summary>
+    public void NotifyChanged() => Observer?.Changed();
+
+    private MetaHash hashValue;
+    public MetaHash Hash
+    {
+        get => hashValue;
+        set { hashValue = value; NotifyChanged(); }
+    }
     public YtypFile? Ytyp { get; set; }
-    public MetaHash DrawableDict { get; set; }
-    public MetaHash TextureDict { get; set; }
-    public MetaHash ClipDict { get; set; }
-    public Vector3 BBMin { get; set; }
-    public Vector3 BBMax { get; set; }
-    public Vector3 BSCenter { get; set; }
-    public float BSRadius { get; set; }
+    private MetaHash drawableDictValue;
+    public MetaHash DrawableDict
+    {
+        get => drawableDictValue;
+        set { drawableDictValue = value; NotifyChanged(); }
+    }
+    private MetaHash textureDictValue;
+    public MetaHash TextureDict
+    {
+        get => textureDictValue;
+        set { textureDictValue = value; NotifyChanged(); }
+    }
+    private MetaHash clipDictValue;
+    public MetaHash ClipDict
+    {
+        get => clipDictValue;
+        set { clipDictValue = value; NotifyChanged(); }
+    }
+    private Vector3 bBMinValue;
+    public Vector3 BBMin
+    {
+        get => bBMinValue;
+        set { bBMinValue = value; NotifyChanged(); }
+    }
+    private Vector3 bBMaxValue;
+    public Vector3 BBMax
+    {
+        get => bBMaxValue;
+        set { bBMaxValue = value; NotifyChanged(); }
+    }
+    private Vector3 bSCenterValue;
+    public Vector3 BSCenter
+    {
+        get => bSCenterValue;
+        set { bSCenterValue = value; NotifyChanged(); }
+    }
+    private float bSRadiusValue;
+    public float BSRadius
+    {
+        get => bSRadiusValue;
+        set { bSRadiusValue = value; NotifyChanged(); }
+    }
     public float LodDist { get; set; }
     public bool UseAmbientScale => (_BaseArchetypeDef.flags & (1u << 29)) != 0;
-    public MetaWrapper[] Extensions { get; set; } = [];
+    private MetaWrapper[] extensionsValue = [];
+    public MetaWrapper[] Extensions
+    {
+        get => extensionsValue;
+        set { extensionsValue = value; NotifyChanged(); }
+    }
 
 
 
@@ -61,6 +115,7 @@ public class Archetype
         BSCenter = arch.bsCentre;
         BSRadius = arch.bsRadius;
         LodDist = arch.lodDist;
+        NotifyChanged();
     }
 
     public void Init(YtypFile ytyp, ref CBaseArchetypeDef arch)
@@ -88,7 +143,12 @@ public class TimeArchetype : Archetype
     public CTimeArchetypeDef TimeArchetypeDef => _TimeArchetypeDef; // for browsing.
 
     public uint TimeFlags { get; set; }
-    public bool[] ActiveHours { get; set; } = [];
+    private bool[] activeHoursValue = [];
+    public bool[] ActiveHours
+    {
+        get => activeHoursValue;
+        set { activeHoursValue = value; NotifyChanged(); }
+    }
     public string[] ActiveHoursText { get; set; } = [];
     public bool ExtraFlag { get { return ((TimeFlags >> 24) & 1) == 1; } }
 
@@ -132,6 +192,7 @@ public class TimeArchetype : Archetype
             string hrs = $"{i:00}:00 - {nxth:00}:00";
             ActiveHoursText[i] = (hrs + (v ? " - On" : " - Off"));
         }
+        NotifyChanged();
     }
 
     public void SetTimeFlags(uint flags)
@@ -154,10 +215,30 @@ public class MloArchetype : Archetype
     public CMloArchetypeDef _MloArchetypeDef;
     public CMloArchetypeDefData _MloArchetypeDefData;
 
-    public MCEntityDef[] entities { get; set; } = [];
-    public MCMloRoomDef[] rooms { get; set; } = [];
-    public MCMloPortalDef[] portals { get; set; } = [];
-    public MCMloEntitySet[] entitySets { get; set; } = [];
+    private MCEntityDef[] entitiesValue = [];
+    public MCEntityDef[] entities
+    {
+        get => entitiesValue;
+        set { entitiesValue = value; NotifyChanged(); }
+    }
+    private MCMloRoomDef[] roomsValue = [];
+    public MCMloRoomDef[] rooms
+    {
+        get => roomsValue;
+        set { roomsValue = value; NotifyChanged(); }
+    }
+    private MCMloPortalDef[] portalsValue = [];
+    public MCMloPortalDef[] portals
+    {
+        get => portalsValue;
+        set { portalsValue = value; NotifyChanged(); }
+    }
+    private MCMloEntitySet[] entitySetsValue = [];
+    public MCMloEntitySet[] entitySets
+    {
+        get => entitySetsValue;
+        set { entitySetsValue = value; NotifyChanged(); }
+    }
     public CMloTimeCycleModifier[] timeCycleModifiers { get; set; } = [];
 
 
@@ -231,6 +312,7 @@ public class MloArchetype : Archetype
         else return false;
 
         UpdateAllEntityIndexes();
+        NotifyChanged();
 
         return true;
     }
@@ -254,6 +336,7 @@ public class MloArchetype : Archetype
                 set.Locations = locs.ToArray();
 
                 UpdateAllEntityIndexes();
+                NotifyChanged();
                 return true;
             }
             return false;
@@ -289,6 +372,7 @@ public class MloArchetype : Archetype
                 FixRoomIndexes(delIndex);
                 FixPortalIndexes(delIndex);
                 UpdateAllEntityIndexes();
+                NotifyChanged();
             }
             return didDel;
         }
@@ -319,6 +403,7 @@ public class MloArchetype : Archetype
         {
             rooms[i].Index = i;
         }
+        NotifyChanged();
 
         UpdatePortalCounts();//portal room indices probably would need to be updated anyway
     }
@@ -606,8 +691,18 @@ public class MloInstanceData
     public CMloInstanceDef Instance { get { return _Instance; } set { _Instance = value; } }
     public MetaHash[] defaultEntitySets { get; set; } = [];
 
-    public YmapEntityDef[] Entities { get; set; } = [];
-    public MloInstanceEntitySet[] EntitySets { get; set; } = [];
+    private YmapEntityDef[] entitiesValue = [];
+    public YmapEntityDef[] Entities
+    {
+        get => entitiesValue;
+        set { entitiesValue = value; Owner?.NotifyChanged(); }
+    }
+    private MloInstanceEntitySet[] entitySetsValue = [];
+    public MloInstanceEntitySet[] EntitySets
+    {
+        get => entitySetsValue;
+        set { entitySetsValue = value; Owner?.NotifyChanged(); }
+    }
 
     public MloInstanceData(YmapEntityDef owner, MloArchetype? mloa)
     {
@@ -771,6 +866,7 @@ public class MloInstanceData
             }
             mloa.BBMin = mlobbmin;
             mloa.BBMax = mlobbmax;
+            mloa.NotifyChanged();
         }
     }
 
@@ -1022,16 +1118,36 @@ public class MloInstanceEntitySet
     }
 
     public MCMloEntitySet EntitySet { get; set; }
-    public List<YmapEntityDef> Entities { get; set; }
+    private List<YmapEntityDef> entitiesValue = [];
+    /// <summary>Entities have to be added and deleted with the methods below.</summary>
+    public List<YmapEntityDef> Entities
+    {
+        get => entitiesValue;
+        set { entitiesValue = value; NotifyChanged(); }
+    }
     public MloInstanceData Instance { get; set; }
+
+    private void NotifyChanged() => Instance?.Owner?.NotifyChanged();
 
     public uint[] Locations
     {
         get { return EntitySet.Locations ?? []; }
-        set { if (EntitySet != null) EntitySet.Locations = value; }
+        set
+        {
+            if (EntitySet != null)
+            {
+                EntitySet.Locations = value;
+                NotifyChanged();
+            }
+        }
     }
 
-    public bool Visible { get; set; }
+    private bool visibleValue;
+    public bool Visible
+    {
+        get => visibleValue;
+        set { visibleValue = value; NotifyChanged(); }
+    }
     public bool VisibleOrForced
     {
         get
@@ -1046,11 +1162,14 @@ public class MloInstanceEntitySet
     {
         Entities ??= [];
         Entities.Add(ent);
+        NotifyChanged();
     }
     public bool DeleteEntity(YmapEntityDef ent)
     {
         if (Entities == null) return false;
-        return Entities.Remove(ent);
+        bool deleted = Entities.Remove(ent);
+        NotifyChanged();
+        return deleted;
     }
 }
 

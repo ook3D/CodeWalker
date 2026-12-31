@@ -113,6 +113,7 @@ public sealed class DeviceTests : LayerTest
     public void ALostDeviceSaysWhyAndANewOneWorks()
     {
         ExpectMessages = true;
+        using var expected = HardwareGuard.ExpectLoss();
         var scene = new TestScene(Device);
         scene.DrawPixel(0);
         using (var native = Device.Native.QueryInterface<Vortice.Direct3D12.ID3D12Device5>())

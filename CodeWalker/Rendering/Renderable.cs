@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Device = CodeWalker.Rendering.Direct3D12.Device;
@@ -74,6 +75,8 @@ namespace CodeWalker.Rendering
         public YtdFile[]? HDtxds;
         public int ProjectTextureVersion = -1;
         public bool AllTexturesLoaded = false;
+        /// <summary>See Renderer.AddBatches.</summary>
+        internal int BatchVersion = -1;
 
         public RenderableModel[] HDModels = [];
         public RenderableModel[] MedModels = [];
@@ -87,7 +90,19 @@ namespace CodeWalker.Rendering
         public bool HasSkeleton;
         public bool HasTransforms;
 
-        public bool HasAnims = false;
+        private bool hasAnims;
+        public bool HasAnims
+        {
+            get => hasAnims;
+            set
+            {
+                if (hasAnims != value)
+                {
+                    hasAnims = value;
+                    GpuModel?.Report();
+                }
+            }
+        }
         public bool LoopWorldAnimation;
         public double CurrentAnimTime = double.NaN;
         private ClipMapEntry? LastAnimationClip;
@@ -110,7 +125,19 @@ namespace CodeWalker.Rendering
         public Vector3 RootMotionPosition;
         public Quaternion RootMotionRotation;
 
-        public ClothInstance? Cloth;
+        private ClothInstance? cloth;
+        public ClothInstance? Cloth
+        {
+            get => cloth;
+            set
+            {
+                if (cloth != value)
+                {
+                    cloth = value;
+                    GpuModel?.Report();
+                }
+            }
+        }
 
         internal GpuModel? GpuModel;
         /// <summary>Meshes that move on their own are drawn one by one.</summary>
@@ -974,12 +1001,13 @@ namespace CodeWalker.Rendering
         internal int Changes => Volatile.Read(ref changes);
 
         /// <summary>
-        /// Has to be called after anything here was written, or the GPU scene keeps drawing what it knows. Only what is in
-        /// the arrays of textures is looked at each frame. GpuChangeTests finds the places that forget it.
+        /// Has to be called after anything here was written, or the GPU scene keeps drawing what it knows, and also when
+        /// other textures were put into the arrays. GpuChangeTests finds the places that forget it.
         /// </summary>
         internal void Changed()
         {
             Interlocked.Increment(ref changes);
+            Owner?.Owner?.GpuModel?.Report();
         }
 
         public static ShaderParamNames[] GetTextureSamplerList()
@@ -1469,6 +1497,48 @@ namespace CodeWalker.Rendering
         public Texture2D? Texture2D { get; set; }
         public ShaderResourceView? ShaderResourceView { get; set; }
 
+        // The models that the GPU scene draws with this, with the number of places where they do. The content thread loads
+        // textures, and nobody looks at each model in each frame to find out.
+        private readonly Dictionary<GpuModel, int> users = [];
+
+        internal void AddUser(GpuModel model)
+        {
+            lock (users)
+            {
+                CollectionsMarshal.GetValueRefOrAddDefault(users, model, out _)++;
+            }
+        }
+
+        internal void RemoveUser(GpuModel model)
+        {
+            lock (users)
+            {
+                if (--CollectionsMarshal.GetValueRefOrAddDefault(users, model, out _) <= 0)
+                {
+                    users.Remove(model);
+                }
+            }
+        }
+
+        internal void GetUsers(List<GpuModel> result)
+        {
+            lock (users)
+            {
+                result.AddRange(users.Keys);
+            }
+        }
+
+        private void ReportToUsers()
+        {
+            lock (users)
+            {
+                foreach (var model in users.Keys)
+                {
+                    model.Report();
+                }
+            }
+        }
+
 
         public override void Init(Texture tex)
         {
@@ -1482,6 +1552,12 @@ namespace CodeWalker.Rendering
         }
 
         public override void Load(Device device)
+        {
+            LoadTexture(device);
+            ReportToUsers(); //when all is written
+        }
+
+        private void LoadTexture(Device device)
         {
             if ((Key != null) && (Key.Data != null) && (Key.Data.FullData != null) && (Key.Data.FullData.Length > 0) && (Key.Width > 0) && (Key.Height > 0) && (Key.Levels > 0))
             {
@@ -1595,6 +1671,7 @@ namespace CodeWalker.Rendering
                 Texture2D = null;
             }
             LoadQueued = false;
+            ReportToUsers();
         }
 
         public override string ToString()

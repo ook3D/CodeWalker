@@ -99,6 +99,7 @@ namespace CodeWalker.Project.Panels
             if (CurrentRoom._Data.bbMin != bb)
             {
                 CurrentRoom._Data.bbMin = bb;
+                CurrentRoom.OwnerMlo?.NotifyChanged();
                 //CurrentRoom.BBMin_CW = bb;
                 ProjectForm.SetYtypHasChanged(true);
             }
@@ -113,6 +114,7 @@ namespace CodeWalker.Project.Panels
             if (CurrentRoom._Data.bbMax != bb)
             {
                 CurrentRoom._Data.bbMax = bb;
+                CurrentRoom.OwnerMlo?.NotifyChanged();
                 //CurrentRoom.BBMax_CW = bb;
                 ProjectForm.SetYtypHasChanged(true);
             }
@@ -176,6 +178,7 @@ namespace CodeWalker.Project.Panels
                 if (CurrentRoom._Data.blend != blend)
                 {
                     CurrentRoom._Data.blend = blend;
+                    CurrentRoom.OwnerMlo?.NotifyChanged();
                     ProjectForm.SetYtypHasChanged(true);
                 }
             }
@@ -192,6 +195,7 @@ namespace CodeWalker.Project.Panels
                 if (CurrentRoom._Data.timecycleName != hash)
                 {
                     CurrentRoom._Data.timecycleName = hash;
+                    CurrentRoom.OwnerMlo?.NotifyChanged();
                     ProjectForm.SetYtypHasChanged(true);
                     JenkIndex.Ensure(TimecycleTextBox.Text);
                 }
@@ -209,6 +213,7 @@ namespace CodeWalker.Project.Panels
                 if (CurrentRoom._Data.secondaryTimecycleName != hash)
                 {
                     CurrentRoom._Data.secondaryTimecycleName = hash;
+                    CurrentRoom.OwnerMlo?.NotifyChanged();
                     ProjectForm.SetYtypHasChanged(true);
                     JenkIndex.Ensure(Timecycle2TextBox.Text);
                 }
