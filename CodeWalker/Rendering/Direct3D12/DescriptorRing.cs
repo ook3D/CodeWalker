@@ -32,7 +32,13 @@ namespace CodeWalker.Rendering.Direct3D12
         /// <summary>The first position that the commands being recorded refer to.</summary>
         private long oldest;
 
+        /// <summary>The first descriptors of the heap may belong to something else. What they hold is kept in another heap.</summary>
+        private D12.ID3D12DescriptorHeap? reservedCopies;
+        private int reserved;
+
         public readonly uint Increment;
+
+        /// <summary>Descriptors in the ring, without the reserved ones.</summary>
         public int Size { get; private set; }
         public D12.ID3D12DescriptorHeap Heap => heap;
 
@@ -47,10 +53,15 @@ namespace CodeWalker.Rendering.Direct3D12
         private D12.ID3D12DescriptorHeap Create(int size)
         {
             var created = device.Native.CreateDescriptorHeap(new D12.DescriptorHeapDescription(
-                D12.DescriptorHeapType.ConstantBufferViewShaderResourceViewUnorderedAccessView, (uint)size, D12.DescriptorHeapFlags.ShaderVisible, 0));
+                D12.DescriptorHeapType.ConstantBufferViewShaderResourceViewUnorderedAccessView, (uint)(reserved + size), D12.DescriptorHeapFlags.ShaderVisible, 0));
+            if (reservedCopies != null)
+            {
+                device.Native.CopyDescriptorsSimple((uint)reserved, created.GetCPUDescriptorHandleForHeapStart(), reservedCopies.GetCPUDescriptorHandleForHeapStart(),
+                    D12.DescriptorHeapType.ConstantBufferViewShaderResourceViewUnorderedAccessView);
+            }
             Size = size;
-            cpuStart = created.GetCPUDescriptorHandleForHeapStart().Ptr;
-            gpuStart = created.GetGPUDescriptorHandleForHeapStart().Ptr;
+            cpuStart = created.GetCPUDescriptorHandleForHeapStart().Ptr + (nuint)reserved * Increment;
+            gpuStart = created.GetGPUDescriptorHandleForHeapStart().Ptr + (ulong)reserved * Increment;
             contents = new ulong[size];
             Array.Fill(buckets, -1);
             head = 0;
@@ -58,6 +69,26 @@ namespace CodeWalker.Rendering.Direct3D12
             oldest = 0;
             submissions.Clear();
             return created;
+        }
+
+        /// <summary>Puts these descriptors in front of the ring, now and whenever the heap is replaced. Replaces it.</summary>
+        public void Reserve(D12.ID3D12DescriptorHeap copies, int count)
+        {
+            if (reservedCopies != null)
+            {
+                throw new InvalidOperationException("The descriptor heap has a reserved part already.");
+            }
+            reservedCopies = copies;
+            reserved = count;
+            device.RetireNative(heap);
+            heap = Create(Math.Min(Size, Maximum));
+        }
+
+        private int Maximum => Math.Min(maximum, MaximumSize - reserved);
+
+        public D12.CpuDescriptorHandle GetReserved(int index)
+        {
+            return new D12.CpuDescriptorHandle { Ptr = cpuStart - (nuint)(reserved - index) * Increment };
         }
 
         /// <summary>
@@ -150,12 +181,12 @@ namespace CodeWalker.Rendering.Direct3D12
         /// <returns>False at the largest size.</returns>
         public bool TryGrow()
         {
-            if (Size >= maximum)
+            if (Size >= Maximum)
             {
                 return false;
             }
             device.RetireNative(heap);
-            heap = Create((int)Math.Min(maximum, Size * 2L));
+            heap = Create((int)Math.Min(Maximum, Size * 2L));
             return true;
         }
 

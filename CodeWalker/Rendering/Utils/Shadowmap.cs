@@ -159,7 +159,8 @@ namespace CodeWalker.Rendering
         }
 
 
-        public void BeginUpdate(DeviceContext context, Camera cam, Vector3 lightDir, List<RenderableGeometryInst> items)
+        /// <param name="otherMin">Bounds of casters that are not among the items, if there are any.</param>
+        public void BeginUpdate(DeviceContext context, Camera cam, Vector3 lightDir, List<RenderableGeometryInst> items, Vector3? otherMin = null, Vector3? otherMax = null)
         {
             //items should be potential shadow casters.
 
@@ -196,6 +197,11 @@ namespace CodeWalker.Rendering
 
                 WorldMin = Vector3.Min(WorldMin, imin);
                 WorldMax = Vector3.Max(WorldMax, imax);
+            }
+            if ((otherMin is { } omin) && (otherMax is { } omax) && (omin.X <= omax.X))
+            {
+                WorldMin = Vector3.Min(WorldMin, omin - 100.0f);
+                WorldMax = Vector3.Max(WorldMax, omax + 100.0f);
             }
             SceneMin = (WorldMin - SceneOrigin);
             SceneMax = (WorldMax - SceneOrigin);

@@ -154,6 +154,10 @@
     <FxCompile Include="WorldAtmospherePS.hlsl"><Filter>PostProcessor</Filter></FxCompile>
     <FxCompile Include="UpscaleDepthPS.hlsl"><Filter>PostProcessor</Filter></FxCompile>
     <FxCompile Include="UpscaleMotionPS.hlsl"><Filter>PostProcessor</Filter></FxCompile>
+    <FxCompile Include="GpuShadowCullCS.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuShadowCommandsCS.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuShadowVS.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuShadowPS.hlsl"><Filter>GPU scene</Filter></FxCompile>
     <FxCompile Include="PPFinalPassPS.hlsl">
       <Filter>PostProcessor</Filter>
     </FxCompile>
@@ -307,6 +311,7 @@
     <None Include="Quaternion.hlsli">
       <Filter>Common</Filter>
     </None>
+    <None Include="GpuScene.hlsli"><Filter>GPU scene</Filter></None>
     <None Include="Shadowmap.hlsli">
       <Filter>Shadows</Filter>
     </None>
@@ -353,6 +358,9 @@
     </Filter>
     <Filter Include="PostProcessor">
       <UniqueIdentifier>{1d840a5b-3c41-4c7a-a363-6607e269b27b}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="GPU scene">
+      <UniqueIdentifier>{5d0c9f0e-3a57-4a53-9f3f-6f1c2f1f7b52}</UniqueIdentifier>
     </Filter>
     <Filter Include="Shadows">
       <UniqueIdentifier>{baaa8dee-0bc4-4b05-95a1-882640344212}</UniqueIdentifier>

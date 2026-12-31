@@ -83,7 +83,17 @@ public class ViewerResizeTests
         var frames = view.Frames;
         PumpUntil(() => view.Frames > frames + 2 || view.Renderer.DXMan.HasFailed);
         AssertSizes(view, new Size(640, 377));
+        Assert.Null(view.Renderer.shaders.GpuScene);
         view.Close();
+    });
+
+    [Theory]
+    [MemberData(nameof(Names))]
+    public void OnlyTheWorldLetsTheGpuFindShadowCasters(string name) => StaThread.Run(() =>
+    {
+        using var form = Viewers[name]();
+        using var graphics = new ViewerGraphics(form);
+        Assert.Equal(name == "World", Field(Field(form, "Renderer")!, "gpuDriven"));
     });
 
     private static void AssertSizes(View view, Size size)

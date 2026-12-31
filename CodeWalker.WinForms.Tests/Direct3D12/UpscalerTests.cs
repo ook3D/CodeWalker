@@ -30,7 +30,7 @@ public enum Gpu
 [AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
 public sealed class UpscalerDataAttribute : DataAttribute
 {
-    private static readonly Lazy<(int Vendor, string Name)[]> adapters = new(GetAdapters);
+    internal static readonly Lazy<(int Vendor, string Name)[]> adapters = new(GetAdapters);
 
     private readonly UpscalerType type;
     private readonly Gpu gpu;

@@ -211,8 +211,11 @@ across queues; it is not part of this.
 
 ## Stages
 
-Each stage leaves CodeWalker working and is one or more commits. From stage 2 to stage 7 a setting, "GPU-driven world", switches
-back to the old path without a restart; before stage 8 that is the first rollback, reverting the commit the second.
+Each stage leaves CodeWalker working and is one or more commits. There is no setting or other way to switch: the owner decided
+against a toggle. The world view always uses the GPU path where binding tier 2 is available, and rollback is by git commit. Until
+stage 8 the old path stays as internal code only: for special meshes, as the reference in tests, and as the automatic fallback when
+tier 2 is missing or the GPU path fails. A failure is logged once and lasts until the window is opened again; the frame in which it
+happens is drawn on the old path, so nothing goes missing.
 
 | # | Stage | Files | Tests | Result |
 |---|---|---|---|---|
@@ -223,9 +226,21 @@ back to the old path without a restart; before stage 8 that is the first rollbac
 | 5 | **Occlusion.** Depth pyramid, two rounds | `DeferredScene.cs`, `GpuScene/`, new shaders | nothing visible may be culled | less GPU work in streets and interiors |
 | 6 | **Grass and lights.** Cull per instance and per light; one bit for the HD/LOD swap | `Renderable.cs`, `DeferredScene.cs`, grass and light shaders | instance and light lists against the CPU | less GPU work in vegetation and at night |
 | 7 | **Correct shadow casters.** Off-screen objects cast shadows (decision 3) | cull shader, `Shadowmap.cs` | caster behind the camera shades a point in view | the picture changes on purpose |
-| 8 | **Clean-up.** Remove the old world drawing path and the setting | `ShaderManager.cs`, `Renderer.cs` | whole test suite | one world path; the viewer path stays |
+| 8 | **Clean-up.** Remove the old world drawing path, once the owner says the new one works for them | `ShaderManager.cs`, `Renderer.cs` | whole test suite | one world path; the viewer path stays |
 
 Stage 4 is the hardest. If the work has to stop early, stages 2 and 3 are worth having on their own.
+
+### Stages 1 and 2 as built
+
+- Rows are made when an entity is first drawn and compared with their source at each draw, instead of being reported by every loader
+  and editor. That catches moves, edits and texture reloads in the frame they happen. Unloading a model removes its rows at once;
+  an entity that is not picked for 600 frames is forgotten.
+- A material has the row number of its mesh. A draw item holds only its two row numbers (8 B). The archetype table comes with stage 4.
+- Texture places belong to the device, because the descriptor heap does. Windows share them, each with its own count of users.
+- Off-screen checks run on WARP, NVIDIA and AMD. An AMD driver ran only the first of several dispatches in one `ExecuteIndirect`
+  call, so there is one dispatch per call. Draws are not affected.
+- WARP reads constants for shader threads that have already ended, up to 64 KB behind the start of the buffer, and loses the device
+  if there is no memory. The frame constants therefore always get 64 KB. Later stages that index constants need the same.
 
 ## Checking without captures or speed runs
 
@@ -252,7 +267,7 @@ Comparisons within a tiny distance of a boundary may differ and are left out, si
 - Video memory use and stutter while flying.
 
 A debug option can run both selections on a live scene and log entities on which they disagree. It takes no pictures or
-timings, and is the best check for stage 4. It would only run if you turn it on.
+timings, and is the best check for stage 4. It would be a debugging aid for that stage, not a way to choose the path.
 
 ## Risks
 
@@ -263,7 +278,7 @@ timings, and is the best check for stage 4. It would only run if you turn it on.
 | A GPU fault now takes down the whole device instead of one draw | bounds checks in the shaders, debug layer in tests, slot reuse only after the fence |
 | Stale rows after an edit or unload | one owner per table; caches must report every release to `GpuScene` |
 | Two draw paths to maintain | stage 8 removes the old world path; the viewers' path has to stay anyway |
-| Slower on some hardware: many tiny indirect draws | grouping and instancing; the setting stays until you are satisfied |
+| Slower on some hardware: many tiny indirect draws | grouping and instancing; no toggle, so rollback is by git commit until stage 8 |
 | Video memory: tables add tens of MB per world window, and nothing is evicted automatically | tables count towards the cache budget from the migration plan |
 
 ## Decisions
@@ -275,7 +290,7 @@ timings, and is the best check for stage 4. It would only run if you turn it on.
 | 3 | Should objects outside the view cast shadows? Today they do not, so shadows vanish when you turn. More correct, more GPU work | **yes, decided by the owner**, as its own stage 7 |
 | 4 | Should distant models use their medium and low versions? The world view always draws the high one today (`Renderer.cs:3999`) | **no** (default, not objected to); an editor should show the full model |
 | 5 | Leave skeletons, particle simulation, water and hair on the CPU-driven path? | **yes, decided by the owner**: they stay as they are |
-| 6 | When is the old world path removed? | **after you have used the new one in normal work and say so** |
+| 6 | When is the old world path removed? | **after you have used the new one in normal work and say so.** Until then it is internal code without a toggle (**decided by the owner**, 2026-12-30); rollback is by git commit |
 
 ## Sources
 

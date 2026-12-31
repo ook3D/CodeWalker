@@ -29,6 +29,7 @@ namespace CodeWalker.Rendering
         public bool CastShadow;
         public bool IsInterior;
         public Vector2? AmbientScale;
+        public bool InGpuScene; //the GPU draws the shadows of the geometries that have OnGpu set
         public uint InstanceId; //same for all geometries of one submitted renderable, so its entity vars upload once. 0 = none
     }
     public struct RenderableGeometryInst
@@ -109,6 +110,10 @@ namespace CodeWalker.Rendering
         public Quaternion RootMotionRotation;
 
         public ClothInstance? Cloth;
+
+        internal GpuModel? GpuModel;
+        /// <summary>Meshes that move on their own are drawn one by one.</summary>
+        internal bool GpuEligible => IsLoaded && !HasAnims && (Cloth == null);
 
 
         public RenderableLight[] Lights = [];
@@ -396,6 +401,8 @@ namespace CodeWalker.Rendering
         public override void Unload()
         {
             IsLoaded = false;
+            GpuModel?.Scene.Release(GpuModel);
+            GpuModel = null;
             if (AllModels != null)
             {
                 foreach (var model in AllModels)
@@ -953,6 +960,9 @@ namespace CodeWalker.Rendering
         public Vector4 FurShadows4 { get; set; } = Vector4.Zero;
 
         public Matrix3_s[]? BoneTransforms;
+
+        /// <summary>The GPU scene draws the shadow this frame, for instances that are in it.</summary>
+        internal bool OnGpu;
 
         public static ShaderParamNames[] GetTextureSamplerList()
         {

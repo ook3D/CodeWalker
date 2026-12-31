@@ -41,6 +41,7 @@ namespace CodeWalker.Rendering.Direct3D12
         private readonly UploadRing constants;
         private readonly DescriptorRing descriptors;
         private readonly SamplerTables samplerTables;
+        private TextureSlots? textureSlots;
         private readonly D12.ID3D12Resource emptyConstants;
         private readonly ulong emptyConstantsAddress;
         private readonly Dictionary<PipelineKey, D12.ID3D12PipelineState?> pipelines = [];
@@ -185,6 +186,7 @@ namespace CodeWalker.Rendering.Direct3D12
             allocator.Dispose();
             constants.Dispose();
             descriptors.Dispose();
+            textureSlots?.Dispose();
             samplerTables.Dispose();
             emptyConstants.Dispose();
         }
@@ -871,6 +873,78 @@ namespace CodeWalker.Rendering.Direct3D12
             return recorded;
         }
 
+        // ---- commands recorded beside this class ----
+
+        /// <summary>Textures that shaders pick by number. The first use makes room for them in the descriptor heap.</summary>
+        internal TextureSlots Textures
+        {
+            get
+            {
+                if (textureSlots == null)
+                {
+                    textureSlots = new TextureSlots(Device, descriptors);
+                    HeapsReplaced();
+                }
+                return textureSlots;
+            }
+        }
+
+        /// <summary>Stays valid until the next draw or dispatch of this class, which may replace the heap.</summary>
+        internal D12.GpuDescriptorHandle TextureTable
+        {
+            get
+            {
+                _ = Textures;
+                return descriptors.Heap.GetGPUDescriptorHandleForHeapStart();
+            }
+        }
+
+        /// <summary>
+        /// Gives out the command list for work with its own root signature and pipelines. Until <see cref="EndExplicit"/>
+        /// nothing else of this class may be used but the methods in this section.
+        /// </summary>
+        internal D12.ID3D12GraphicsCommandList BeginExplicit()
+        {
+            SubmitIfLarge();
+            return commands;
+        }
+
+        /// <summary>What is bound in the command list is unknown now, so the next draw sets all of it again.</summary>
+        internal void EndExplicit()
+        {
+            BeginList();
+        }
+
+        /// <summary>The barrier goes into the command list with the next <see cref="StateTracker.Flush"/>.</summary>
+        internal void RequireState(Buffer buffer, D12.ResourceStates state)
+        {
+            ObjectDisposedException.ThrowIf(buffer.IsDisposed, buffer);
+            Use(buffer.Core);
+            if (state == D12.ResourceStates.UnorderedAccess)
+            {
+                States.RequireUnordered(buffer.Core);
+            }
+            else
+            {
+                States.Require(buffer.Core, state);
+            }
+        }
+
+        /// <summary>Makes the bound depth buffer the only target.</summary>
+        internal void SetDepthTarget()
+        {
+            var depth = OutputMerger.Depth ?? throw new InvalidOperationException("No depth buffer is bound.");
+            RequireDepth(depth, (TextureCore)depth.Resource);
+            States.Flush();
+            commands.OMSetRenderTargets(0, ReadOnlySpan<D12.CpuDescriptorHandle>.Empty, false, depth.Handle);
+        }
+
+        /// <summary>Memory for data that only the commands being recorded read.</summary>
+        internal Span<byte> AllocateConstants(int size, out ulong address)
+        {
+            return new Span<byte>(constants.Allocate(size, out address), size);
+        }
+
         // ---- clears and copies ----
 
         public void ClearRenderTargetView(RenderTargetView? renderTargetView, RawColor4 colorRGBA)
@@ -935,6 +1009,58 @@ namespace CodeWalker.Rendering.Direct3D12
                 commands.CopyTextureRegion(new D12.TextureCopyLocation(target.Native!, target.Footprints[i]), 0, 0, 0, new D12.TextureCopyLocation(texture.Native!, (uint)i));
             }
             target.WrittenIn = Device.CurrentFence;
+        }
+
+        /// <summary>Copies part of a buffer that shaders write to the start of a readback buffer.</summary>
+        internal void CopyRange(Buffer source, int offset, Buffer destination, int size)
+        {
+            if (source.BufferCore.Kind != BufferKind.Unordered || destination.BufferCore.Kind != BufferKind.Readback || offset < 0
+                || offset + size > source.BufferCore.Size || size > destination.BufferCore.Size)
+            {
+                throw new ArgumentException("The range does not fit the buffers.");
+            }
+            RequireState(source, D12.ResourceStates.CopySource);
+            States.Flush();
+            commands.CopyBufferRegion(destination.BufferCore.Native!, 0, source.BufferCore.Native!, (ulong)offset, (ulong)size);
+            destination.BufferCore.WrittenIn = Device.CurrentFence;
+        }
+
+        /// <summary>
+        /// Replaces parts of a buffer that shaders write or read, at this point of the command list.
+        /// </summary>
+        /// <param name="data">All of the new contents, of which only the ranges are read.</param>
+        /// <param name="ranges">Offsets and sizes in bytes.</param>
+        internal void UpdateRanges(Buffer buffer, ReadOnlySpan<byte> data, ReadOnlySpan<(int Offset, int Size)> ranges)
+        {
+            var core = buffer.BufferCore;
+            if (core.Kind != BufferKind.Unordered)
+            {
+                throw new NotSupportedException($"Parts of a {core.Kind} buffer cannot be updated.");
+            }
+            var total = 0L;
+            foreach (var (offset, size) in ranges)
+            {
+                if (offset < 0 || size <= 0 || offset + (long)size > Math.Min(core.Size, data.Length))
+                {
+                    throw new ArgumentOutOfRangeException(nameof(ranges), $"{size} bytes at {offset} are outside the buffer of {core.Size} bytes.");
+                }
+                total += size;
+            }
+            if (total == 0)
+            {
+                return;
+            }
+            RequireState(buffer, D12.ResourceStates.CopyDest);
+            States.Flush();
+            var staging = Device.Staging.Allocate(total);
+            var position = 0L;
+            foreach (var (offset, size) in ranges)
+            {
+                data.Slice(offset, size).CopyTo(new Span<byte>(staging.Data + position, size));
+                commands.CopyBufferRegion(core.Native!, (ulong)offset, staging.Page.Resource, (ulong)(staging.Offset + position), (ulong)size);
+                position += size;
+            }
+            Device.Staging.Recorded(staging, Device.CurrentFence);
         }
 
         private void CopyBuffer(BufferCore from, BufferCore to)

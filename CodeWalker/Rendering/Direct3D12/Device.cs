@@ -49,6 +49,12 @@ namespace CodeWalker.Rendering.Direct3D12
         /// <summary>Tier 1 hardware wants every slot of a table filled, also the ones no shader reads.</summary>
         internal readonly bool FillsWholeTables;
 
+        /// <summary>Settable, so that tests can stand in for old hardware.</summary>
+        internal D12.ResourceBindingTier BindingTier { get; set; }
+
+        /// <summary>Made on first use: only the world view needs it.</summary>
+        internal IndirectCommands Indirect => indirect.Value;
+
         private readonly IDXGIAdapter1 adapter;
         private readonly IDXGIAdapter3? memoryAdapter;
         private readonly D12.ID3D12Fence fence;
@@ -58,6 +64,7 @@ namespace CodeWalker.Rendering.Direct3D12
         private readonly D12.CpuDescriptorHandle emptyTarget;
         private readonly D12.CpuDescriptorHandle emptyMultisampledTarget;
         private readonly Lazy<TimestampHeap> timestamps;
+        private readonly Lazy<IndirectCommands> indirect;
 
         private readonly Lock objectLock = new();
         private readonly HashSet<DeviceObject> live = [];
@@ -132,7 +139,8 @@ namespace CodeWalker.Rendering.Direct3D12
             adapter.CheckInterfaceSupport<IDXGIDevice>(out var driverVersion);
             Adapter = new AdapterInformation(description.Description, (int)description.VendorId, (int)description.DeviceId, driverVersion,
                 Native.AdapterLuid, (description.Flags & AdapterFlags.Software) != 0);
-            FillsWholeTables = Native.Options.ResourceBindingTier < D12.ResourceBindingTier.Tier2;
+            BindingTier = Native.Options.ResourceBindingTier;
+            FillsWholeTables = BindingTier < D12.ResourceBindingTier.Tier2;
 
             Queue = Native.CreateCommandQueue(new D12.CommandQueueDescription(D12.CommandListType.Direct, 0, D12.CommandQueueFlags.None, 0));
             fence = Native.CreateFence(0, D12.FenceFlags.None);
@@ -143,6 +151,7 @@ namespace CodeWalker.Rendering.Direct3D12
             DynamicBuffers = new BufferHeap(this, D12.HeapType.Upload, 4 << 20);
             Staging = new StagingMemory(this, 4 << 20);
             timestamps = new Lazy<TimestampHeap>(() => new TimestampHeap(this));
+            indirect = new Lazy<IndirectCommands>(() => new IndirectCommands(this));
             DefaultSampler = SamplerCore.Get(this, SamplerStateDescription.Default());
             GraphicsRoot = RootLayout.CreateGraphics(Native);
             ComputeRoot = RootLayout.CreateCompute(Native);
@@ -858,6 +867,10 @@ namespace CodeWalker.Rendering.Direct3D12
             if (timestamps.IsValueCreated)
             {
                 timestamps.Value.Dispose();
+            }
+            if (indirect.IsValueCreated)
+            {
+                indirect.Value.Dispose();
             }
             StaticBuffers.Dispose();
             DynamicBuffers.Dispose();

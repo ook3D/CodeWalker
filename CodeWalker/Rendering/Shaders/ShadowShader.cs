@@ -79,6 +79,29 @@ namespace CodeWalker.Rendering
 
         private Dictionary<VertexType, InputLayout> layouts = new Dictionary<VertexType, InputLayout>();
 
+        /// <summary>Vertices without bones, which ShadowVS and GpuShadowVS read.</summary>
+        internal static readonly (VertexType Type, VertexDeclarationTypes Fields)[] StaticLayouts =
+        [
+            (VertexType.Default, VertexDeclarationTypes.GTAV1),
+            (VertexType.DefaultEx, VertexDeclarationTypes.GTAV1),
+            (VertexType.PNCCT, VertexDeclarationTypes.GTAV1),
+            (VertexType.PNCCTTTT, VertexDeclarationTypes.GTAV1),
+            (VertexType.PNCTTTX, VertexDeclarationTypes.GTAV1),
+            (VertexType.PNCTTTX_2, VertexDeclarationTypes.GTAV1),
+            (VertexType.PNCTTTX_3, VertexDeclarationTypes.GTAV1),
+            (VertexType.PNCTTTTX, VertexDeclarationTypes.GTAV1),
+            (VertexType.PNCTTX, VertexDeclarationTypes.GTAV1),
+            (VertexType.PNCCTTX, VertexDeclarationTypes.GTAV1),
+            (VertexType.PNCCTTX_2, VertexDeclarationTypes.GTAV1),
+            (VertexType.PNCCTTTX, VertexDeclarationTypes.GTAV1),
+            (VertexType.PNCCTT, VertexDeclarationTypes.GTAV1),
+            (VertexType.PNCCTX, VertexDeclarationTypes.GTAV1),
+            (VertexType.PNCH2, VertexDeclarationTypes.GTAV3),
+            (VertexType.PCCH2H4, VertexDeclarationTypes.GTAV2),
+            (VertexType.PNCTT, VertexDeclarationTypes.GTAV1),
+            (VertexType.PNCTTT, VertexDeclarationTypes.GTAV1),
+        ];
+
         public ShadowShader(Device device)
         {
             byte[] vsbytes = PathUtil.ReadAllBytes("Shaders\\ShadowVS.cso");
@@ -99,24 +122,10 @@ namespace CodeWalker.Rendering
 
 
             //supported layouts - requires Position, Normal, Colour, Texcoord
-            layouts.Add(VertexType.Default, new InputLayout(device, vsbytes, VertexTypeGTAV.GetLayout(VertexType.Default)));
-            layouts.Add(VertexType.DefaultEx, new InputLayout(device, vsbytes, VertexTypeGTAV.GetLayout(VertexType.DefaultEx)));
-            layouts.Add(VertexType.PNCCT, new InputLayout(device, vsbytes, VertexTypeGTAV.GetLayout(VertexType.PNCCT)));
-            layouts.Add(VertexType.PNCCTTTT, new InputLayout(device, vsbytes, VertexTypeGTAV.GetLayout(VertexType.PNCCTTTT)));
-            layouts.Add(VertexType.PNCTTTX, new InputLayout(device, vsbytes, VertexTypeGTAV.GetLayout(VertexType.PNCTTTX)));
-            layouts.Add(VertexType.PNCTTTX_2, new InputLayout(device, vsbytes, VertexTypeGTAV.GetLayout(VertexType.PNCTTTX_2)));
-            layouts.Add(VertexType.PNCTTTX_3, new InputLayout(device, vsbytes, VertexTypeGTAV.GetLayout(VertexType.PNCTTTX_3)));
-            layouts.Add(VertexType.PNCTTTTX, new InputLayout(device, vsbytes, VertexTypeGTAV.GetLayout(VertexType.PNCTTTTX)));
-            layouts.Add(VertexType.PNCTTX, new InputLayout(device, vsbytes, VertexTypeGTAV.GetLayout(VertexType.PNCTTX)));
-            layouts.Add(VertexType.PNCCTTX, new InputLayout(device, vsbytes, VertexTypeGTAV.GetLayout(VertexType.PNCCTTX)));
-            layouts.Add(VertexType.PNCCTTX_2, new InputLayout(device, vsbytes, VertexTypeGTAV.GetLayout(VertexType.PNCCTTX_2)));
-            layouts.Add(VertexType.PNCCTTTX, new InputLayout(device, vsbytes, VertexTypeGTAV.GetLayout(VertexType.PNCCTTTX)));
-            layouts.Add(VertexType.PNCCTT, new InputLayout(device, vsbytes, VertexTypeGTAV.GetLayout(VertexType.PNCCTT)));
-            layouts.Add(VertexType.PNCCTX, new InputLayout(device, vsbytes, VertexTypeGTAV.GetLayout(VertexType.PNCCTX)));
-            layouts.Add(VertexType.PNCH2, new InputLayout(device, vsbytes, VertexTypeGTAV.GetLayout(VertexType.PNCH2, VertexDeclarationTypes.GTAV3)));
-            layouts.Add(VertexType.PCCH2H4, new InputLayout(device, vsbytes, VertexTypeGTAV.GetLayout(VertexType.PCCH2H4, VertexDeclarationTypes.GTAV2)));
-            layouts.Add(VertexType.PNCTT, new InputLayout(device, vsbytes, VertexTypeGTAV.GetLayout(VertexType.PNCTT)));
-            layouts.Add(VertexType.PNCTTT, new InputLayout(device, vsbytes, VertexTypeGTAV.GetLayout(VertexType.PNCTTT)));
+            foreach (var (type, fields) in StaticLayouts)
+            {
+                layouts.Add(type, new InputLayout(device, vsbytes, VertexTypeGTAV.GetLayout(type, fields)));
+            }
 
             layouts.Add(VertexType.PBBNCT, new InputLayout(device, vssbytes, VertexTypeGTAV.GetLayout(VertexType.PBBNCT)));
             layouts.Add(VertexType.PBBNCTX, new InputLayout(device, vssbytes, VertexTypeGTAV.GetLayout(VertexType.PBBNCTX)));
@@ -264,6 +273,27 @@ namespace CodeWalker.Rendering
 
         public override void SetGeomVars(DeviceContext context, RenderableGeometry geom)
         {
+            var texture = GetTexture(geom);
+            GeomVars.Vars = GetGeomVars(geom, texture);
+            GeomVars.Update(context);
+
+            if (texture?.ShaderResourceView != null)
+            {
+                texture.SetPSResource(context, 0);
+            }
+
+
+            if (geom.BoneTransforms is { Length: > 0 })
+            {
+                SetBoneMatrices(context, geom.BoneTransforms);
+                defaultBoneMatricesBound = false;
+            }
+
+        }
+
+        /// <summary>The texture whose alpha decides what casts a shadow. It may not be loaded.</summary>
+        internal static RenderableTexture? GetTexture(RenderableGeometry geom)
+        {
             RenderableTexture? texture = null; // ((geom.Textures != null) && (geom.Textures.Length > 0)) ? geom.Textures[0] : null;
             //RenderableTexture tintpal = null;
 
@@ -335,10 +365,11 @@ namespace CodeWalker.Rendering
                 //}
             }
 
+            return texture;
+        }
 
-            bool usediff = ((texture != null) && (texture.ShaderResourceView != null));
-
-
+        internal static ShadowShaderGeomVars GetGeomVars(RenderableGeometry geom, RenderableTexture? texture)
+        {
             uint windflag = 0;
             uint tintflag = 0;
             var shaderFile = geom.DrawableGeom?.Shader?.FileName ?? 0;
@@ -360,31 +391,17 @@ namespace CodeWalker.Rendering
                     break;
             }
 
-
-
-
-            GeomVars.Vars.EnableTexture = usediff ? 1u : 0u;
-            GeomVars.Vars.EnableTint = tintflag;// usetint ? 1u : 0u;
-            GeomVars.Vars.IsDecal = 0u;// DecalMode ? 1u : 0u;
-            GeomVars.Vars.EnableWind = windflag;
-            GeomVars.Vars.AlphaParams = new Vector4(
-                MaterialAlpha.Mode(shaderFile.Hash, (geom.DrawableGeom?.Shader?.RenderBucket ?? 0)), geom.HardAlphaBlend,
-                geom.TreeAlphaScale, geom.TreeAlphaTest);
-            GeomVars.Vars.WindOverrideParams = geom.WindOverrideParams;
-            GeomVars.Update(context);
-
-            if (usediff && texture != null)
+            return new ShadowShaderGeomVars
             {
-                texture.SetPSResource(context, 0);
-            }
-
-
-            if (geom.BoneTransforms is { Length: > 0 })
-            {
-                SetBoneMatrices(context, geom.BoneTransforms);
-                defaultBoneMatricesBound = false;
-            }
-
+                EnableTexture = (texture?.ShaderResourceView != null) ? 1u : 0u,
+                EnableTint = tintflag,// usetint ? 1u : 0u;
+                IsDecal = 0u,// DecalMode ? 1u : 0u;
+                EnableWind = windflag,
+                AlphaParams = new Vector4(
+                    MaterialAlpha.Mode(shaderFile.Hash, (geom.DrawableGeom?.Shader?.RenderBucket ?? 0)), geom.HardAlphaBlend,
+                    geom.TreeAlphaScale, geom.TreeAlphaTest),
+                WindOverrideParams = geom.WindOverrideParams,
+            };
         }
 
         public void SetBoneMatrices(DeviceContext context, Matrix3_s[] matrices)

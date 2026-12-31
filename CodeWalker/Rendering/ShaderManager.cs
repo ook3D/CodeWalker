@@ -69,6 +69,12 @@ namespace CodeWalker.Rendering
 
         public bool shadows = Settings.Default.Shadows;
         public Shadowmap? Shadowmap { get; set; }
+
+        /// <summary>Draws shadows with commands that the GPU writes. Exists while GpuDriven and shadows are on.</summary>
+        internal GpuScene? GpuScene { get; set; }
+        /// <summary>Set for the world view. Goes off by itself when the GPU path is not available or fails.</summary>
+        internal bool GpuDriven { get; set; }
+        internal event Action<string>? GpuDrivenFailed;
         List<RenderableGeometryInst> shadowcasters = new List<RenderableGeometryInst>();
         List<RenderableGeometryInst> shadowbatch = new List<RenderableGeometryInst>();
         List<ShaderBatch> shadowbatches = new List<ShaderBatch>();
@@ -144,6 +150,10 @@ namespace CodeWalker.Rendering
                 if (Shadowmap != null)
                 {
                     u += Shadowmap.VramUsage;
+                }
+                if (GpuScene != null)
+                {
+                    u += GpuScene.MemoryUse;
                 }
                 return u;
             }
@@ -349,6 +359,8 @@ namespace CodeWalker.Rendering
             rsSolidDblSided.Dispose();
             rsWireframeDblSided.Dispose();
 
+            DisposeGpuScene();
+
             Outline.Dispose();
             Widgets.Dispose();
             Paths.Dispose();
@@ -496,6 +508,7 @@ namespace CodeWalker.Rendering
                 Shadowmap.Dispose();
                 Shadowmap = null;
             }
+            BeginGpuScene();
             if (hdr && (HDR == null))
             {
                 HDR = new PostProcessor(DXMan);
@@ -622,29 +635,7 @@ namespace CodeWalker.Rendering
             Water.CurrentRealTime = CurrentRealTime;
             Water.CurrentElapsedTime = CurrentElapsedTime;
 
-            shadowbatches.Clear();
-            for (int i = 0; i < RenderBuckets.Count; i++)
-            {
-                var bucket = RenderBuckets[i];
-
-                //sort the bucket's batches based on the shader file hashes
-                bucket.GroupBatches();
-
-                if (shadows)
-                {
-                    shadowbatches.AddRange(bucket.BasicBatches);
-                    shadowbatches.AddRange(bucket.TerrainBatches);
-                    shadowbatches.AddRange(bucket.CableBatches);
-                    shadowbatches.AddRange(bucket.CutoutBatches);
-                    shadowbatches.AddRange(bucket.HairBatches);
-                    shadowbatches.AddRange(bucket.TreesBatches);
-                    shadowbatches.AddRange(bucket.ClothBatches);
-                    foreach (var batch in bucket.ForwardAlphaBatches)
-                        if (MaterialAlpha.Mode(batch.Key.ShaderFile.Hash, (batch.Geometries[0].Geom.DrawableGeom?.Shader?.RenderBucket ?? 0)) == 4)
-                            shadowbatches.Add(batch);
-                }
-            }
-
+            GroupBatches();
 
             FrameBenchmark.Lap(FramePhase.GroupBatches);
             FrameBenchmark.GpuLap(context, GpuPhase.SkyAndClear);
@@ -969,7 +960,109 @@ namespace CodeWalker.Rendering
             Basic.Deferred = deferred;
         }
 
-        private void RenderShadowmap(DeviceContext context, Camera camera)
+        /// <summary>Sorts what was enqueued by the pass that draws it.</summary>
+        internal void GroupBatches()
+        {
+            shadowbatches.Clear();
+            for (int i = 0; i < RenderBuckets.Count; i++)
+            {
+                var bucket = RenderBuckets[i];
+
+                //sort the bucket's batches based on the shader file hashes
+                bucket.GroupBatches();
+
+                if (shadows)
+                {
+                    foreach (var family in ShaderRenderBucket.ShadowFamilies)
+                    {
+                        foreach (var batch in bucket.GetBatches(family)!)
+                        {
+                            if (ShaderRenderBucket.CastsShadow(batch.Key.ShaderFile.Hash, batch.Geometries[0].Geom.DrawableGeom?.Shader?.RenderBucket ?? 0))
+                            {
+                                shadowbatches.Add(batch);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        internal void BeginGpuScene()
+        {
+            if (!shadows || !GpuDriven)
+            {
+                DisposeGpuScene();
+                return;
+            }
+            try
+            {
+                GpuScene ??= new GpuScene(Device);
+                GpuScene.BeginFrame();
+            }
+            catch (Exception ex) when (ex is not DeviceLostException)
+            {
+                StopGpuDriven(ex);
+            }
+        }
+
+        internal void DisposeGpuScene()
+        {
+            GpuScene?.Dispose();
+            GpuScene = null;
+        }
+
+        private void StopGpuDriven(Exception ex)
+        {
+            Device.ThrowIfLost();
+            DisposeGpuScene();
+            GpuDriven = false;
+            GpuDrivenFailed?.Invoke(ex.Message);
+        }
+
+        /// <summary>Finds the casters that are not drawn by the GPU scene, or all if there is none.</summary>
+        private void FindShadowCasters(float maxdist)
+        {
+            shadowcasters.Clear();
+            foreach (var batch in shadowbatches)
+            {
+                foreach (ref var geometry in CollectionsMarshal.AsSpan(batch.Geometries))
+                {
+                    if ((GpuScene != null) && geometry.Inst.InGpuScene && geometry.Geom.OnGpu)
+                    {
+                        continue;
+                    }
+                    if (geometry.Inst.CastShadow && (!geometry.Geom.isHair || PedMaterial.CastsHairShadow(geometry.Geom.HairOrder, hairShadowProxies.Contains(geometry.Inst.Renderable))))
+                    {
+                        float idist = geometry.Inst.Distance - geometry.Inst.Radius;
+                        if (idist <= maxdist)
+                        {
+                            shadowcasters.Add(geometry);
+                        }
+                    }
+                }
+            }
+        }
+
+        /// <summary>Whether something casts a shadow into a cascade. GpuShadowCullCS does the same.</summary>
+        internal static bool IsInCascade(in RenderableInst inst, ShadowmapCascade cascade, Vector3 sceneOrigin)
+        {
+            float minrad = cascade.WorldUnitsPerTexel * 5.0f;
+            if (inst.Radius <= minrad)
+            {
+                return false; //don't render little things
+            }
+            Vector3 iscenepos = inst.Position - sceneOrigin;
+            Vector3 ilightpos = cascade.Matrix.Multiply(iscenepos + inst.BSCenter);
+            float worldtocascade = cascade.WorldUnitsToCascadeUnits * 2.0f;
+            float ilightradf = inst.Radius * worldtocascade;
+            float ilightminx = ilightpos.X - ilightradf;
+            float ilightmaxx = ilightpos.X + ilightradf;
+            float ilightminy = ilightpos.Y - ilightradf;
+            float ilightmaxy = ilightpos.Y + ilightradf;
+            return (ilightmaxx > -1.0f) && (ilightminx < 1.0f) && (ilightmaxy > -1.0f) && (ilightminy < 1.0f);
+        }
+
+        internal void RenderShadowmap(DeviceContext context, Camera camera)
         {
             if (Shadowmap == null) return;
             context.OutputMerger.BlendState = bsDefault;
@@ -979,60 +1072,59 @@ namespace CodeWalker.Rendering
             float maxdist = Shadowmap.maxShadowDistance;// 3000.0f;// cascade.IntervalFar * 5.0f;
 
             //find the casters within range
-            shadowcasters.Clear();
             shadowcastercount = 0;
             hairShadowProxies.Clear();
             foreach (var batch in shadowbatches)
-                foreach (var geometry in batch.Geometries)
-                    if (geometry.Geom.isHair && geometry.Geom.HairOrder == 8)
-                        hairShadowProxies.Add(geometry.Inst.Renderable);
-
-            for (int b = 0; b < shadowbatches.Count; b++)
             {
-                //shadowcasters.AddRange(shadowbatches[b].Geometries);
-                var sbgeoms = shadowbatches[b].Geometries;
-                for (int g = 0; g < sbgeoms.Count; g++)
+                foreach (ref var geometry in CollectionsMarshal.AsSpan(batch.Geometries))
                 {
-                    var sbgeom = sbgeoms[g];
-                    if (sbgeom.Inst.CastShadow && (!sbgeom.Geom.isHair || PedMaterial.CastsHairShadow(sbgeom.Geom.HairOrder, hairShadowProxies.Contains(sbgeom.Inst.Renderable))))
+                    if (geometry.Geom.isHair && geometry.Geom.HairOrder == 8)
                     {
-                        float idist = sbgeom.Inst.Distance - sbgeom.Inst.Radius;
-                        if (idist <= maxdist)
-                        {
-                            shadowcasters.Add(sbgeom);
-                        }
+                        hairShadowProxies.Add(geometry.Inst.Renderable);
                     }
                 }
             }
 
+            try
+            {
+                GpuScene?.Prepare(maxdist);
+            }
+            catch (Exception ex) when (ex is not DeviceLostException)
+            {
+                StopGpuDriven(ex);
+            }
+            FindShadowCasters(maxdist);
+
             //render cascades
-            Shadowmap.BeginUpdate(context, camera, GlobalLights.Params.LightDir, shadowcasters);
+            Shadowmap.BeginUpdate(context, camera, GlobalLights.Params.LightDir, shadowcasters, GpuScene?.CasterMin, GpuScene?.CasterMax);
+            if (GpuScene != null)
+            {
+                try
+                {
+                    GpuScene.DrawShadows(context, Shadowmap, Shadow.WindVector);
+                    GeometryCount += GpuScene.DrawnMeshes;
+                }
+                catch (Exception ex) when (ex is not DeviceLostException)
+                {
+                    StopGpuDriven(ex);
+                    FindShadowCasters(maxdist); //the cascades fit all casters already
+                }
+            }
             for (int i = 0; i < Shadowmap.CascadeCount; i++)
             {
                 var cascade = Shadowmap.Cascades[i];
 
                 Shadowmap.BeginDepthRender(context, i);
 
-                float worldtocascade = cascade.WorldUnitsToCascadeUnits * 2.0f;
-                float minrad = cascade.WorldUnitsPerTexel * 5.0f;
-
                 shadowbatch.Clear();
                 for (int c = 0; c < shadowcasters.Count; c++)
                 {
                     //if the caster overlaps the cascade, draw it
                     var caster = shadowcasters[c];
-                    if (caster.Inst.Radius <= minrad) continue; //don't render little things
-                    Vector3 iscenepos = caster.Inst.Position - Shadowmap.SceneOrigin;
-                    Vector3 ilightpos = cascade.Matrix.Multiply(iscenepos + caster.Inst.BSCenter);
-                    float ilightradf = caster.Inst.Radius * worldtocascade;
-                    float ilightminx = ilightpos.X - ilightradf;
-                    float ilightmaxx = ilightpos.X + ilightradf;
-                    float ilightminy = ilightpos.Y - ilightradf;
-                    float ilightmaxy = ilightpos.Y + ilightradf;
-                    if ((ilightmaxx > -1.0f) && (ilightminx < 1.0f) && (ilightmaxy > -1.0f) && (ilightminy < 1.0f))
+                    if (IsInCascade(caster.Inst, cascade, Shadowmap.SceneOrigin))
                     {
                         shadowcastercount++;
-                        caster.Inst.CamRel = iscenepos;
+                        caster.Inst.CamRel = caster.Inst.Position - Shadowmap.SceneOrigin;
                         shadowbatch.Add(caster);
                     }
                 }
@@ -1502,6 +1594,25 @@ namespace CodeWalker.Rendering
             return ShaderFile.ToString() + ": " + ShaderName.ToString();
         }
     }
+    internal enum ShaderFamily
+    {
+        None,
+        Basic,
+        Decal,
+        Water,
+        Water2,
+        Alpha,
+        Hair,
+        ForwardAlpha,
+        Glass,
+        Cutout,
+        GrassFur,
+        Terrain,
+        Trees,
+        TreesLod,
+        Cable,
+        Cloth,
+    }
     public class ShaderRenderBucket
     {
         public int Index;
@@ -1560,331 +1671,366 @@ namespace CodeWalker.Rendering
             {
                 if (kvp.Value.Geometries.Count == 0) continue;
 
-                var material = kvp.Value.Geometries[0].Geom.DrawableGeom?.Shader;
-                uint alphaMode = MaterialAlpha.Mode(kvp.Key.ShaderFile.Hash, (material?.RenderBucket ?? 0));
-                List<ShaderBatch>? b = null;
-                switch (kvp.Key.ShaderFile.Hash)
-                {
-                    #region default batches
-                    case 0://default
-                    case 413996436://{default.sps}
-                    case 1581835696://{default_um.sps}
-                    case 200682448://{default_tnt.sps}
-                    case 1891750326://{default_spec.sps}
-                    case 3080824371://{default_detail.sps}
-                    case 3939256279://{default_terrain_wet.sps}
-                    case 2948410525://{normal.sps}
-                    case 3326705511://{normal_um.sps}
-                    case 1891558834://{normal_pxm.sps}
-                    case 3348158737://{normal_pxm_tnt.sps}
-                    case 346521853://{normal_spec.sps}
-                    case 1092618307://{normal_spec_dpm.sps}
-                    case 505619005://{normal_spec_detail.sps}
-                    case 10880875://{normal_spec_detail_tnt.sps}
-                    case 3376941572://{normal_spec_detail_dpm_tnt.sps}
-                    case 1315370658://{normal_spec_detail_dpm.sps}
-                    case 4246136089://{normal_spec_detail_dpm_vertdecal_tnt.sps}
-                    case 810202407://{normal_spec_tnt.sps}
-                    case 2121232575://{normal_spec_tnt_pxm.sps}
-                    case 1489449972://{normal_spec_pxm.sps}
-                    case 1117835835://{normal_spec_pxm_tnt.sps}
-                    case 3085209681://{normal_spec_um.sps}
-                    case 1332909972://{normal_spec_emissive.sps}
-                    case 3424303599://{normal_spec_reflect.sps}
-                    case 2072061694://{normal_spec_reflect_emissivenight.sps}
-                    case 3564197994://{normal_spec_cubemap_reflect.sps}
-                    case 1808536605://{normal_detail.sps}
-                    case 557170358://{normal_detail_dpm.sps}
-                    case 3420295952://{normal_diffspec.sps}
-                    case 559317884://{normal_diffspec_detail_dpm_tnt.sps}
-                    case 2735427639://{normal_diffspec_detail_dpm.sps}
-                    case 1845339284://{normal_diffspec_detail.sps}
-                    case 601788410://{normal_diffspec_detail_tnt.sps}
-                    case 3756536307://{normal_diffspec_tnt.sps}
-                    case 2988770526://{normal_tnt.sps}
-                    case 1728634142://{normal_tnt_pxm.sps}
-                    case 3362038760://{normal_terrain_wet.sps}
-                    case 1685791092://{normal_reflect.sps}
-                    case 2626821864://{normal_cubemap_reflect.sps}
-                    case 2635608835://{emissive.sps}
-                    case 443538781://{emissive_clip.sps}
-                    case 2049580179://{emissive_speclum.sps}
-                    case 1193295596://{emissive_tnt.sps}
-                    case 1434302180://{emissivenight.sps}
-                    case 1897917258://{emissivenight_geomnightonly.sps}
-                    case 140448747://{emissivestrong.sps}
-                    case 2247429097://{spec.sps}
-                    case 1396339721://{spec_const.sps}
-                    case 689627308://{spec_tnt.sps}
-                    case 873285799://{spec_reflect.sps}
-                    case 3634763545://{reflect.sps}
-                    case 1658580369://{mirror_default.sps}
-                    case 129155404://{mirror_crack.sps}
-                    case 2067933913://{parallax.sps}
-                    case 1084945164://{parallax_specmap.sps}
-                    case 3052800384://{blend_2lyr.sps}
-                    case 154074948://{spec_twiddle_tnt.sps}
-                    case 14185869://{weapon_normal_spec_tnt.sps}
-                        b = BasicBatches;
-                        break;
-                    #endregion
-                    #region cloth batches
-                    case 1106229739://{cloth_default.sps}
-                    case 1800418130://{cloth_normal_spec.sps}
-                    case 476099326://{cloth_spec_cutout.sps}
-                    case 170694389://{cloth_normal_spec_cutout.sps}
-                    case 38543133://{cloth_normal_spec_tnt.sps}
-                        b = ClothBatches;
-                        break;
-                    #endregion
-                    #region cutout batches
-                    case 2219447268://{cutout_fence.sps}
-                    case 3091995132://{cutout_fence_normal.sps}
-                        b = CutoutBatches;
-                        break;
-                    case 1530399584://{cutout.sps}
-                    case 3190732435://{cutout_um.sps}
-                    case 3959636627://{cutout_tnt.sps}
-                    case 3187789425://{cutout_hard.sps}
-                    case 3339370144://{cutout_spec_tnt.sps}
-                    case 1264076685://{normal_cutout.sps}
-                    case 46387092://{normal_cutout_tnt.sps}
-                    case 748520668://{normal_cutout_um.sps}
-                    case 807996366://{normal_spec_cutout.sps}
-                    case 3300978494://{normal_spec_cutout_tnt.sps}
-                    case 582493193://{trees_lod.sps}
-                    case 2322653400://{trees.sps}
-                    case 3334613197://{trees_tnt.sps}
-                    case 3192134330://{trees_normal.sps}
-                    case 1224713457://{trees_normal_spec.sps}
-                    case 1229591973://{trees_normal_spec_tnt.sps}
-                    case 4265705004://{trees_normal_diffspec.sps}
-                    case 2245870123://{trees_normal_diffspec_tnt.sps}
-                        b = TreesBatches;
-                        break;
-                    #endregion
-                    #region alpha batches
-                    case 2021887493://{normal_spec_alpha.sps}
-                    case 1086592620://{normal_spec_reflect_alpha.sps}
-                    case 1436689415://{normal_spec_reflect_emissivenight_alpha.sps}
-                    case 4237650253://{normal_spec_screendooralpha.sps}
-                    case 1564459451://{normal_alpha.sps}
-                    case 763839200://{normal_reflect_alpha.sps}
-                    case 179247185://{emissive_alpha.sps}
-                    case 1314864030://{emissive_alpha_tnt.sps}
-                    case 1478174766://{emissive_additive_alpha.sps}
-                    case 3733846327://{emissivenight_alpha.sps}
-                    case 3174327089://{emissivestrong_alpha.sps}
-                    case 257450439://{spec_alpha.sps}
-                    case 2116642565://{spec_reflect_alpha.sps}
-                    case 298255408://{alpha.sps}
-                    case 181295180://{reflect_alpha.sps}
-                    case 1896243360://{normal_screendooralpha.sps}
-                    case 3724703640://{spec_screendooralpha.sps}
-                    case 2161953435://{cloth_spec_alpha.sps} //alpha cloth is ok in alpha batch for now...
-                    case 3203310712://{cloth_normal_spec_alpha.sps}
-                        b = AlphaBatches;
-                        break;
-                    #endregion
-                    #region water batches
-                    case 1529202445://{water_river.sps}
-                    case 4064804434://{water_riverlod.sps}
-                    case 2871265627://{water_riverocean.sps}
-                    case 1507348828://{water_rivershallow.sps}
-                    case 3945561843://{water_fountain.sps}
-                    case 4234404348://{water_shallow.sps}
-                        b = WaterBatches;
-                        break;
-                    case 1077877097://{water_poolenv.sps}
-                    case 3053856997://{water_riverfoam.sps}
-                    case 3066724854://{water_terrainfoam.sps}
-                    case 1471966282://{water_decal.sps} (should this be in decal batch?)
-                        b = Water2Batches;
-                        break;
-                    #endregion
-                    #region glass batches
-                    case 3928756789://{glass.sps}
-                    case 4018753208://{glass_pv.sps}
-                    case 2800545026://{glass_pv_env.sps}
-                    case 1263059426://{glass_env.sps}
-                    case 3398951093://{glass_spec.sps}
-                    case 1520288031://{glass_reflect.sps}
-                    case 3924045432://{glass_emissive.sps}
-                    case 837003310://{glass_emissivenight.sps}
-                    case 485710087://{glass_emissivenight_alpha.sps}
-                    case 1359281054://{glass_breakable.sps}
-                    case 4237090538://{glass_breakable_screendooralpha.sps}
-                    case 430314084://{glass_displacement.sps}
-                    case 2866652360://{glass_normal_spec_reflect.sps}
-                    case 2055615352://{glass_emissive_alpha.sps}
-                        b = GlassBatches;
-                        break;
-                    #endregion
-                    #region decal batches
-                    case 3140040342://{decal.sps}
-                    case 1093522222://{decal_tnt.sps}
-                    case 3948167519://{decal_glue.sps}
-                    case 3880384844://{decal_spec_only.sps}
-                    case 341123999://{decal_normal_only.sps}
-                    case 2918136469://{decal_emissive_only.sps}
-                    case 2698880237://{decal_emissivenight_only.sps}
-                    case 600733812://{decal_amb_only.sps}
-                    case 1145906525://{normal_decal.sps}
-                    case 1342302630://{normal_decal_pxm.sps}
-                    case 2269053854://{normal_decal_pxm_tnt.sps}
-                    case 108580378://{normal_decal_tnt.sps}
-                    case 2189252961://{normal_spec_decal.sps}
-                    case 992110385://{normal_spec_decal_detail.sps}
-                    case 941334042://{normal_spec_decal_nopuddle.sps}
-                    case 2739041469://{normal_spec_decal_tnt.sps}
-                    case 3606424483://{normal_spec_decal_pxm.sps}
-                    case 2842248626://{spec_decal.sps}
-                    case 3717415672://{spec_reflect_decal.sps}
-                    case 2457676400://{reflect_decal.sps}
-                    case 2655725442://{decal_dirt.sps}
-                    case 2706821972://{mirror_decal.sps}
-                    case 1851110504://{distance_map.sps}
-                        b = DecalBatches;
-                        break;
-                    #endregion
-                    #region trees batches
-                    case 4113118754://{trees_lod2.sps}
-                        b = TreesLodBatches;
-                        break;
-                    #endregion
-                    #region terrain batches
-                    case 2131453483://{terrain_cb_w_4lyr.sps}
-                    case 404312839://{terrain_cb_w_4lyr_lod.sps}
-                    case 1196319128://{terrain_cb_w_4lyr_spec.sps}
-                    case 1539365454://{terrain_cb_w_4lyr_spec_pxm.sps}
-                    case 2415127391://{terrain_cb_w_4lyr_pxm_spm.sps}
-                    case 4024079163://{terrain_cb_w_4lyr_pxm.sps}
-                    case 1437909171://{terrain_cb_w_4lyr_cm_pxm.sps}
-                    case 1185891401://{terrain_cb_w_4lyr_cm_tnt.sps} //golf
-                    case 3254053796://{terrain_cb_w_4lyr_cm_pxm_tnt.sps} //golf
-                    case 1567099655://{terrain_cb_w_4lyr_cm.sps}
-                    case 3908107877://{terrain_cb_w_4lyr_2tex.sps}
-                    case 341330913://{terrain_cb_w_4lyr_2tex_blend.sps}
-                    case 673057355://{terrain_cb_w_4lyr_2tex_blend_lod.sps}
-                    case 1046220944://{terrain_cb_w_4lyr_2tex_blend_pxm.sps}
-                    case 2344506399://{terrain_cb_w_4lyr_2tex_blend_pxm_spm.sps}
-                    case 3444846649://{terrain_cb_w_4lyr_2tex_pxm.sps}
-                    case 3369161623://{terrain_cb_4lyr.sps}
-                    case 1003015712://{terrain_cb_w_4lyr_spec_int_pxm.sps}
-                    case 1927591706://{terrain_cb_w_4lyr_spec_int.sps}
-                    case 3550605441://{terrain_cb_4lyr_lod.sps} //TODO! (used in custom stuff...)
-                        b = TerrainBatches;
-                        break;
-                    #endregion
-                    #region cable batches
-                    case 3854885487://{cable.sps}
-                        b = CableBatches;
-                        break;
-                    #endregion
-                    #region vehicle batches
-                    case 753908000://{vehicle_basic.sps}
-                    case 1107511867://{vehicle_generic.sps}
-                    case 3274951810://{vehicle_paint1.sps}
-                    case 1009159769://{vehicle_paint2.sps}
-                    case 2045642561://{vehicle_paint3.sps}
-                    case 1534086746://{vehicle_paint3_enveff.sps}
-                    case 4262329590://{vehicle_paint4.sps}
-                    case 60950417://{vehicle_paint4_enveff.sps}
-                    case 249472155://{vehicle_paint5_enveff.sps}
-                    case 354168229://{vehicle_paint6_enveff.sps}
-                    case 617726044://{vehicle_mesh.sps}
-                    case 1138799003://{vehicle_mesh2_enveff.sps}
-                    case 2162256878://{vehicle_tire.sps}
-                    case 1337209217://{vehicle_tire_emissive.sps}
-                    case 3106021319://{vehicle_interior.sps}
-                    case 2837548125://{vehicle_interior2.sps}
-                    case 2094873540://{vehicle_shuts.sps}
-                    case 2405328911://{vehicle_licenseplate.sps}
-                    case 2226589567://{vehicle_lights.sps}
-                    case 364912658://{vehicle_lightsemissive.sps}
-                    case 3030872505://{vehicle_emissive_opaque.sps}
-                    case 1930196358://{vehicle_emissive_alpha.sps}
-                    case 146667297://{vehicle_badges.sps}
-                    case 4162395624://{vehicle_dash_emissive.sps}
-                    case 254152173://{vehicle_dash_emissive_opaque.sps}
-                    case 3355845283://{vehicle_detail2.sps}
-                    case 4097152976://{vehicle_track.sps}
-                    case 4268056926://{vehicle_track2.sps}
-                    case 3631243954://{vehicle_blurredrotor.sps}
-                    case 457610770://{vehicle_nosplash.sps}
-                    case 3621563260://{vehicle_nowater.sps}
-                    case 430888562://{vehicle_paint8.sps}
-                    case 4118002252://{vehicle_paint9.sps}
-                    case 158342452://{vehicle_detail.sps}
-                    case 482429992://{vehicle_track_emissive.sps}
-                        b = BasicBatches;
-                        break;
-                    case 1041778472://{vehicle_decal.sps}
-                    case 1462664157://{vehicle_decal2.sps}
-                    case 15603050://{vehicle_blurredrotor_emissive.sps}
-                        b = DecalBatches;
-                        break;
-                    case 3096299666://{vehicle_vehglass.sps}
-                    case 588619930://{vehicle_vehglass_inner.sps}
-                        b = GlassBatches;
-                        break;
-                    case 3986926894://{vehicle_cloth.sps}
-                        b = ClothBatches;
-                        break;
-                    case 2617558500://{vehicle_cutout.sps}
-                        b = CutoutBatches;
-                        break;
-                    #endregion
-                    #region grass_fur batches
-                    case 3333227093://{grass_fur.sps}
-                    case 4256676773://{grass_fur_mask.sps}
-                        b = GrassFurBatches;
-                        break;
-
-                    case 83630553://{cpv_only.sps}
-                    case 1238547107://{decal_shadow_only.sps}
-                    case 1695474112://{trees_shadow_proxy.sps}
-                        break; //should add this to a shadowproxies group.. but currently don't draw.
-                    #endregion
-                    #region TODO/clouds batches
-                    case 4103916155://{clouds_animsoft.sps}
-                    case 1097000161://{clouds_altitude.sps}
-                    case 1481470665://{clouds_soft.sps}
-                    case 2184108982://{clouds_fast.sps}
-                    case 4192928948://{clouds_anim.sps}
-                        b = BasicBatches; //todo: correct batched cloud rendering...
-                        break;
-                    #endregion
-
-                    default:
-                        b = BasicBatches;
-                        break;
-                }
-
-                // Select the shader family first, then let the material bucket select
-                // coverage/blending. Never move water, terrain or trees to BasicShader.
-                if (b == BasicBatches || b == CutoutBatches || b == ClothBatches ||
-                    b == AlphaBatches || b == GlassBatches || b == DecalBatches)
-                {
-                    if (alphaMode == 2 || alphaMode == 4) b = ForwardAlphaBatches;
-                    else if (alphaMode == 1) b = CutoutBatches;
-                    else if (alphaMode == 3)
-                    {
-                        // Preserve double-sided cloth/cutout geometry while disabling alpha.
-                        if (b != CutoutBatches && b != ClothBatches) b = BasicBatches;
-                    }
-                    else if ((material?.RenderBucket ?? 0) == 2) b = DecalBatches;
-                }
-
-                if (kvp.Key.ShaderFile.Hash == 100720695) b = HairBatches;
-
-                if (b != null)
-                {
-                    b.Add(kvp.Value);
-                }
-
+                var bucket = kvp.Value.Geometries[0].Geom.DrawableGeom?.Shader?.RenderBucket ?? 0;
+                GetBatches(GetFamily(kvp.Key.ShaderFile.Hash, bucket))?.Add(kvp.Value);
             }
         }
+
+        /// <summary>Which pass draws a geometry.</summary>
+        internal static ShaderFamily GetFamily(uint shaderFile, byte bucket)
+        {
+            uint alphaMode = MaterialAlpha.Mode(shaderFile, bucket);
+            var b = ShaderFamily.None;
+            switch (shaderFile)
+            {
+                #region default batches
+                case 0://default
+                case 413996436://{default.sps}
+                case 1581835696://{default_um.sps}
+                case 200682448://{default_tnt.sps}
+                case 1891750326://{default_spec.sps}
+                case 3080824371://{default_detail.sps}
+                case 3939256279://{default_terrain_wet.sps}
+                case 2948410525://{normal.sps}
+                case 3326705511://{normal_um.sps}
+                case 1891558834://{normal_pxm.sps}
+                case 3348158737://{normal_pxm_tnt.sps}
+                case 346521853://{normal_spec.sps}
+                case 1092618307://{normal_spec_dpm.sps}
+                case 505619005://{normal_spec_detail.sps}
+                case 10880875://{normal_spec_detail_tnt.sps}
+                case 3376941572://{normal_spec_detail_dpm_tnt.sps}
+                case 1315370658://{normal_spec_detail_dpm.sps}
+                case 4246136089://{normal_spec_detail_dpm_vertdecal_tnt.sps}
+                case 810202407://{normal_spec_tnt.sps}
+                case 2121232575://{normal_spec_tnt_pxm.sps}
+                case 1489449972://{normal_spec_pxm.sps}
+                case 1117835835://{normal_spec_pxm_tnt.sps}
+                case 3085209681://{normal_spec_um.sps}
+                case 1332909972://{normal_spec_emissive.sps}
+                case 3424303599://{normal_spec_reflect.sps}
+                case 2072061694://{normal_spec_reflect_emissivenight.sps}
+                case 3564197994://{normal_spec_cubemap_reflect.sps}
+                case 1808536605://{normal_detail.sps}
+                case 557170358://{normal_detail_dpm.sps}
+                case 3420295952://{normal_diffspec.sps}
+                case 559317884://{normal_diffspec_detail_dpm_tnt.sps}
+                case 2735427639://{normal_diffspec_detail_dpm.sps}
+                case 1845339284://{normal_diffspec_detail.sps}
+                case 601788410://{normal_diffspec_detail_tnt.sps}
+                case 3756536307://{normal_diffspec_tnt.sps}
+                case 2988770526://{normal_tnt.sps}
+                case 1728634142://{normal_tnt_pxm.sps}
+                case 3362038760://{normal_terrain_wet.sps}
+                case 1685791092://{normal_reflect.sps}
+                case 2626821864://{normal_cubemap_reflect.sps}
+                case 2635608835://{emissive.sps}
+                case 443538781://{emissive_clip.sps}
+                case 2049580179://{emissive_speclum.sps}
+                case 1193295596://{emissive_tnt.sps}
+                case 1434302180://{emissivenight.sps}
+                case 1897917258://{emissivenight_geomnightonly.sps}
+                case 140448747://{emissivestrong.sps}
+                case 2247429097://{spec.sps}
+                case 1396339721://{spec_const.sps}
+                case 689627308://{spec_tnt.sps}
+                case 873285799://{spec_reflect.sps}
+                case 3634763545://{reflect.sps}
+                case 1658580369://{mirror_default.sps}
+                case 129155404://{mirror_crack.sps}
+                case 2067933913://{parallax.sps}
+                case 1084945164://{parallax_specmap.sps}
+                case 3052800384://{blend_2lyr.sps}
+                case 154074948://{spec_twiddle_tnt.sps}
+                case 14185869://{weapon_normal_spec_tnt.sps}
+                    b = ShaderFamily.Basic;
+                    break;
+                #endregion
+                #region cloth batches
+                case 1106229739://{cloth_default.sps}
+                case 1800418130://{cloth_normal_spec.sps}
+                case 476099326://{cloth_spec_cutout.sps}
+                case 170694389://{cloth_normal_spec_cutout.sps}
+                case 38543133://{cloth_normal_spec_tnt.sps}
+                    b = ShaderFamily.Cloth;
+                    break;
+                #endregion
+                #region cutout batches
+                case 2219447268://{cutout_fence.sps}
+                case 3091995132://{cutout_fence_normal.sps}
+                    b = ShaderFamily.Cutout;
+                    break;
+                case 1530399584://{cutout.sps}
+                case 3190732435://{cutout_um.sps}
+                case 3959636627://{cutout_tnt.sps}
+                case 3187789425://{cutout_hard.sps}
+                case 3339370144://{cutout_spec_tnt.sps}
+                case 1264076685://{normal_cutout.sps}
+                case 46387092://{normal_cutout_tnt.sps}
+                case 748520668://{normal_cutout_um.sps}
+                case 807996366://{normal_spec_cutout.sps}
+                case 3300978494://{normal_spec_cutout_tnt.sps}
+                case 582493193://{trees_lod.sps}
+                case 2322653400://{trees.sps}
+                case 3334613197://{trees_tnt.sps}
+                case 3192134330://{trees_normal.sps}
+                case 1224713457://{trees_normal_spec.sps}
+                case 1229591973://{trees_normal_spec_tnt.sps}
+                case 4265705004://{trees_normal_diffspec.sps}
+                case 2245870123://{trees_normal_diffspec_tnt.sps}
+                    b = ShaderFamily.Trees;
+                    break;
+                #endregion
+                #region alpha batches
+                case 2021887493://{normal_spec_alpha.sps}
+                case 1086592620://{normal_spec_reflect_alpha.sps}
+                case 1436689415://{normal_spec_reflect_emissivenight_alpha.sps}
+                case 4237650253://{normal_spec_screendooralpha.sps}
+                case 1564459451://{normal_alpha.sps}
+                case 763839200://{normal_reflect_alpha.sps}
+                case 179247185://{emissive_alpha.sps}
+                case 1314864030://{emissive_alpha_tnt.sps}
+                case 1478174766://{emissive_additive_alpha.sps}
+                case 3733846327://{emissivenight_alpha.sps}
+                case 3174327089://{emissivestrong_alpha.sps}
+                case 257450439://{spec_alpha.sps}
+                case 2116642565://{spec_reflect_alpha.sps}
+                case 298255408://{alpha.sps}
+                case 181295180://{reflect_alpha.sps}
+                case 1896243360://{normal_screendooralpha.sps}
+                case 3724703640://{spec_screendooralpha.sps}
+                case 2161953435://{cloth_spec_alpha.sps} //alpha cloth is ok in alpha batch for now...
+                case 3203310712://{cloth_normal_spec_alpha.sps}
+                    b = ShaderFamily.Alpha;
+                    break;
+                #endregion
+                #region water batches
+                case 1529202445://{water_river.sps}
+                case 4064804434://{water_riverlod.sps}
+                case 2871265627://{water_riverocean.sps}
+                case 1507348828://{water_rivershallow.sps}
+                case 3945561843://{water_fountain.sps}
+                case 4234404348://{water_shallow.sps}
+                    b = ShaderFamily.Water;
+                    break;
+                case 1077877097://{water_poolenv.sps}
+                case 3053856997://{water_riverfoam.sps}
+                case 3066724854://{water_terrainfoam.sps}
+                case 1471966282://{water_decal.sps} (should this be in decal batch?)
+                    b = ShaderFamily.Water2;
+                    break;
+                #endregion
+                #region glass batches
+                case 3928756789://{glass.sps}
+                case 4018753208://{glass_pv.sps}
+                case 2800545026://{glass_pv_env.sps}
+                case 1263059426://{glass_env.sps}
+                case 3398951093://{glass_spec.sps}
+                case 1520288031://{glass_reflect.sps}
+                case 3924045432://{glass_emissive.sps}
+                case 837003310://{glass_emissivenight.sps}
+                case 485710087://{glass_emissivenight_alpha.sps}
+                case 1359281054://{glass_breakable.sps}
+                case 4237090538://{glass_breakable_screendooralpha.sps}
+                case 430314084://{glass_displacement.sps}
+                case 2866652360://{glass_normal_spec_reflect.sps}
+                case 2055615352://{glass_emissive_alpha.sps}
+                    b = ShaderFamily.Glass;
+                    break;
+                #endregion
+                #region decal batches
+                case 3140040342://{decal.sps}
+                case 1093522222://{decal_tnt.sps}
+                case 3948167519://{decal_glue.sps}
+                case 3880384844://{decal_spec_only.sps}
+                case 341123999://{decal_normal_only.sps}
+                case 2918136469://{decal_emissive_only.sps}
+                case 2698880237://{decal_emissivenight_only.sps}
+                case 600733812://{decal_amb_only.sps}
+                case 1145906525://{normal_decal.sps}
+                case 1342302630://{normal_decal_pxm.sps}
+                case 2269053854://{normal_decal_pxm_tnt.sps}
+                case 108580378://{normal_decal_tnt.sps}
+                case 2189252961://{normal_spec_decal.sps}
+                case 992110385://{normal_spec_decal_detail.sps}
+                case 941334042://{normal_spec_decal_nopuddle.sps}
+                case 2739041469://{normal_spec_decal_tnt.sps}
+                case 3606424483://{normal_spec_decal_pxm.sps}
+                case 2842248626://{spec_decal.sps}
+                case 3717415672://{spec_reflect_decal.sps}
+                case 2457676400://{reflect_decal.sps}
+                case 2655725442://{decal_dirt.sps}
+                case 2706821972://{mirror_decal.sps}
+                case 1851110504://{distance_map.sps}
+                    b = ShaderFamily.Decal;
+                    break;
+                #endregion
+                #region trees batches
+                case 4113118754://{trees_lod2.sps}
+                    b = ShaderFamily.TreesLod;
+                    break;
+                #endregion
+                #region terrain batches
+                case 2131453483://{terrain_cb_w_4lyr.sps}
+                case 404312839://{terrain_cb_w_4lyr_lod.sps}
+                case 1196319128://{terrain_cb_w_4lyr_spec.sps}
+                case 1539365454://{terrain_cb_w_4lyr_spec_pxm.sps}
+                case 2415127391://{terrain_cb_w_4lyr_pxm_spm.sps}
+                case 4024079163://{terrain_cb_w_4lyr_pxm.sps}
+                case 1437909171://{terrain_cb_w_4lyr_cm_pxm.sps}
+                case 1185891401://{terrain_cb_w_4lyr_cm_tnt.sps} //golf
+                case 3254053796://{terrain_cb_w_4lyr_cm_pxm_tnt.sps} //golf
+                case 1567099655://{terrain_cb_w_4lyr_cm.sps}
+                case 3908107877://{terrain_cb_w_4lyr_2tex.sps}
+                case 341330913://{terrain_cb_w_4lyr_2tex_blend.sps}
+                case 673057355://{terrain_cb_w_4lyr_2tex_blend_lod.sps}
+                case 1046220944://{terrain_cb_w_4lyr_2tex_blend_pxm.sps}
+                case 2344506399://{terrain_cb_w_4lyr_2tex_blend_pxm_spm.sps}
+                case 3444846649://{terrain_cb_w_4lyr_2tex_pxm.sps}
+                case 3369161623://{terrain_cb_4lyr.sps}
+                case 1003015712://{terrain_cb_w_4lyr_spec_int_pxm.sps}
+                case 1927591706://{terrain_cb_w_4lyr_spec_int.sps}
+                case 3550605441://{terrain_cb_4lyr_lod.sps} //TODO! (used in custom stuff...)
+                    b = ShaderFamily.Terrain;
+                    break;
+                #endregion
+                #region cable batches
+                case 3854885487://{cable.sps}
+                    b = ShaderFamily.Cable;
+                    break;
+                #endregion
+                #region vehicle batches
+                case 753908000://{vehicle_basic.sps}
+                case 1107511867://{vehicle_generic.sps}
+                case 3274951810://{vehicle_paint1.sps}
+                case 1009159769://{vehicle_paint2.sps}
+                case 2045642561://{vehicle_paint3.sps}
+                case 1534086746://{vehicle_paint3_enveff.sps}
+                case 4262329590://{vehicle_paint4.sps}
+                case 60950417://{vehicle_paint4_enveff.sps}
+                case 249472155://{vehicle_paint5_enveff.sps}
+                case 354168229://{vehicle_paint6_enveff.sps}
+                case 617726044://{vehicle_mesh.sps}
+                case 1138799003://{vehicle_mesh2_enveff.sps}
+                case 2162256878://{vehicle_tire.sps}
+                case 1337209217://{vehicle_tire_emissive.sps}
+                case 3106021319://{vehicle_interior.sps}
+                case 2837548125://{vehicle_interior2.sps}
+                case 2094873540://{vehicle_shuts.sps}
+                case 2405328911://{vehicle_licenseplate.sps}
+                case 2226589567://{vehicle_lights.sps}
+                case 364912658://{vehicle_lightsemissive.sps}
+                case 3030872505://{vehicle_emissive_opaque.sps}
+                case 1930196358://{vehicle_emissive_alpha.sps}
+                case 146667297://{vehicle_badges.sps}
+                case 4162395624://{vehicle_dash_emissive.sps}
+                case 254152173://{vehicle_dash_emissive_opaque.sps}
+                case 3355845283://{vehicle_detail2.sps}
+                case 4097152976://{vehicle_track.sps}
+                case 4268056926://{vehicle_track2.sps}
+                case 3631243954://{vehicle_blurredrotor.sps}
+                case 457610770://{vehicle_nosplash.sps}
+                case 3621563260://{vehicle_nowater.sps}
+                case 430888562://{vehicle_paint8.sps}
+                case 4118002252://{vehicle_paint9.sps}
+                case 158342452://{vehicle_detail.sps}
+                case 482429992://{vehicle_track_emissive.sps}
+                    b = ShaderFamily.Basic;
+                    break;
+                case 1041778472://{vehicle_decal.sps}
+                case 1462664157://{vehicle_decal2.sps}
+                case 15603050://{vehicle_blurredrotor_emissive.sps}
+                    b = ShaderFamily.Decal;
+                    break;
+                case 3096299666://{vehicle_vehglass.sps}
+                case 588619930://{vehicle_vehglass_inner.sps}
+                    b = ShaderFamily.Glass;
+                    break;
+                case 3986926894://{vehicle_cloth.sps}
+                    b = ShaderFamily.Cloth;
+                    break;
+                case 2617558500://{vehicle_cutout.sps}
+                    b = ShaderFamily.Cutout;
+                    break;
+                #endregion
+                #region grass_fur batches
+                case 3333227093://{grass_fur.sps}
+                case 4256676773://{grass_fur_mask.sps}
+                    b = ShaderFamily.GrassFur;
+                    break;
+
+                case 83630553://{cpv_only.sps}
+                case 1238547107://{decal_shadow_only.sps}
+                case 1695474112://{trees_shadow_proxy.sps}
+                    break; //should add this to a shadowproxies group.. but currently don't draw.
+                #endregion
+                #region TODO/clouds batches
+                case 4103916155://{clouds_animsoft.sps}
+                case 1097000161://{clouds_altitude.sps}
+                case 1481470665://{clouds_soft.sps}
+                case 2184108982://{clouds_fast.sps}
+                case 4192928948://{clouds_anim.sps}
+                    b = ShaderFamily.Basic; //todo: correct batched cloud rendering...
+                    break;
+                #endregion
+
+                default:
+                    b = ShaderFamily.Basic;
+                    break;
+            }
+
+            // Select the shader family first, then let the material bucket select
+            // coverage/blending. Never move water, terrain or trees to BasicShader.
+            if (b == ShaderFamily.Basic || b == ShaderFamily.Cutout || b == ShaderFamily.Cloth ||
+                b == ShaderFamily.Alpha || b == ShaderFamily.Glass || b == ShaderFamily.Decal)
+            {
+                if (alphaMode == 2 || alphaMode == 4) b = ShaderFamily.ForwardAlpha;
+                else if (alphaMode == 1) b = ShaderFamily.Cutout;
+                else if (alphaMode == 3)
+                {
+                    // Preserve double-sided cloth/cutout geometry while disabling alpha.
+                    if (b != ShaderFamily.Cutout && b != ShaderFamily.Cloth) b = ShaderFamily.Basic;
+                }
+                else if (bucket == 2) b = ShaderFamily.Decal;
+            }
+
+            if (shaderFile == 100720695) b = ShaderFamily.Hair;
+
+            return b;
+        }
+
+        /// <summary>The families that cast shadows, in the order they are drawn. Not all of ForwardAlpha does.</summary>
+        internal static readonly ShaderFamily[] ShadowFamilies =
+        [
+            ShaderFamily.Basic, ShaderFamily.Terrain, ShaderFamily.Cable, ShaderFamily.Cutout,
+            ShaderFamily.Hair, ShaderFamily.Trees, ShaderFamily.Cloth, ShaderFamily.ForwardAlpha,
+        ];
+
+        internal static bool CastsShadow(uint shaderFile, byte bucket)
+        {
+            var family = GetFamily(shaderFile, bucket);
+            return Array.IndexOf(ShadowFamilies, family) >= 0 && (family != ShaderFamily.ForwardAlpha || MaterialAlpha.Mode(shaderFile, bucket) == 4);
+        }
+
+        internal List<ShaderBatch>? GetBatches(ShaderFamily family) => family switch
+        {
+            ShaderFamily.Basic => BasicBatches,
+            ShaderFamily.Decal => DecalBatches,
+            ShaderFamily.Water => WaterBatches,
+            ShaderFamily.Water2 => Water2Batches,
+            ShaderFamily.Alpha => AlphaBatches,
+            ShaderFamily.Hair => HairBatches,
+            ShaderFamily.ForwardAlpha => ForwardAlphaBatches,
+            ShaderFamily.Glass => GlassBatches,
+            ShaderFamily.Cutout => CutoutBatches,
+            ShaderFamily.GrassFur => GrassFurBatches,
+            ShaderFamily.Terrain => TerrainBatches,
+            ShaderFamily.Trees => TreesBatches,
+            ShaderFamily.TreesLod => TreesLodBatches,
+            ShaderFamily.Cable => CableBatches,
+            ShaderFamily.Cloth => ClothBatches,
+            _ => null, //not drawn
+        };
     }
     public class ShaderBatch
     {

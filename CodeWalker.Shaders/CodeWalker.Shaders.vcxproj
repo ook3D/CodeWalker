@@ -568,6 +568,10 @@
     <FxCompile Include="WorldAtmospherePS.hlsl"><ShaderType>Pixel</ShaderType></FxCompile>
     <FxCompile Include="UpscaleDepthPS.hlsl"><ShaderType>Pixel</ShaderType></FxCompile>
     <FxCompile Include="UpscaleMotionPS.hlsl"><ShaderType>Pixel</ShaderType></FxCompile>
+    <FxCompile Include="GpuShadowCullCS.hlsl"><ShaderType>Compute</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuShadowCommandsCS.hlsl"><ShaderType>Compute</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuShadowVS.hlsl"><ShaderType>Vertex</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuShadowPS.hlsl"><ShaderType>Pixel</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
     <FxCompile Include="PPFinalPassPS.hlsl">
       <ShaderType Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Pixel</ShaderType>
       <ShaderType Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Pixel</ShaderType>
@@ -846,6 +850,7 @@
     <None Include="LightPS.hlsli" />
     <None Include="Quaternion.hlsli" />
     <None Include="Shadowmap.hlsli" />
+    <None Include="GpuScene.hlsli" />
     <None Include="Skydome.hlsli" />
     <None Include="TerrainPS.hlsli" />
     <None Include="TerrainVS.hlsli" />

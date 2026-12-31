@@ -27,7 +27,8 @@ namespace CodeWalker.Rendering.Direct3D12
     internal sealed class StateTracker
     {
         public const D12.ResourceStates ShaderRead = D12.ResourceStates.PixelShaderResource | D12.ResourceStates.NonPixelShaderResource;
-        private const D12.ResourceStates ReadStates = ShaderRead | D12.ResourceStates.DepthRead | D12.ResourceStates.CopySource | D12.ResourceStates.ResolveSource;
+        private const D12.ResourceStates ReadStates = ShaderRead | D12.ResourceStates.DepthRead | D12.ResourceStates.CopySource | D12.ResourceStates.ResolveSource
+            | D12.ResourceStates.IndirectArgument;
         private const uint AllSubresources = uint.MaxValue;
 
         private readonly D12.ID3D12GraphicsCommandList commands;

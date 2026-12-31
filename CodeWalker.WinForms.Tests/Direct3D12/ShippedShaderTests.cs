@@ -230,7 +230,7 @@ public sealed class ShippedShaderTests(ITestOutputHelper output) : LayerTest
 
         const string folder = "CodeWalker.Shaders.";
         var shipped = typeof(PathUtil).Assembly.GetManifestResourceNames().Where(name => name.StartsWith(folder, StringComparison.Ordinal))
-            .Select(name => name[folder.Length..^".cso".Length]).ToArray();
+            .Select(name => name[folder.Length..^".cso".Length]).Where(name => !name.StartsWith("Gpu", StringComparison.Ordinal)).ToArray(); // those are for GpuSceneTests
         var compute = shipped.Where(name => name.EndsWith("CS", StringComparison.Ordinal)).ToArray();
         foreach (var name in compute)
         {

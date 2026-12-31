@@ -251,7 +251,7 @@ namespace CodeWalker.Rendering
             currentdevice = device;
 
             StartupTimer.Mark("before ShaderManager");
-            shaders = new ShaderManager(device, dxman);
+            CreateShaders(device);
             StartupTimer.Mark("after ShaderManager ctor");
             shaders.OnWindowResize(width, height); //init the buffers
 
@@ -265,8 +265,29 @@ namespace CodeWalker.Rendering
 
         }
 
+        /// <summary>For the world view, before the device is created. The other views draw too little to gain from it.</summary>
+        /// <param name="failed">Told the reason if the GPU path cannot be used. Everything is drawn as before then.</param>
+        internal void UseGpuScene(Action<string> failed)
+        {
+            gpuDriven = true;
+            gpuSceneFailed = failed;
+        }
+        private bool gpuDriven;
+        private Action<string>? gpuSceneFailed;
+
+        private void CreateShaders(Device device)
+        {
+            shaders = new ShaderManager(device, dxman) { GpuDriven = gpuDriven };
+            shaders.GpuDrivenFailed += reason =>
+            {
+                gpuDriven = false; //until the view is opened again
+                gpuSceneFailed?.Invoke(reason);
+            };
+        }
+
         public void DeviceDestroyed()
         {
+            shaderManager?.DisposeGpuScene(); //or it would keep track of every model that is unloaded now
             foreach (var quad in oceanQuads) quad.Unload();
             oceanQuads.Clear();
             renderableCache.OnDeviceDestroyed();
@@ -297,7 +318,7 @@ namespace CodeWalker.Rendering
             {
                 shaders.Dispose();
             }
-            shaders = new ShaderManager(currentdevice ?? throw new InvalidOperationException("The rendering device has not been created."), dxman);
+            CreateShaders(currentdevice ?? throw new InvalidOperationException("The rendering device has not been created."));
         }
 
 
@@ -347,6 +368,10 @@ namespace CodeWalker.Rendering
             dxman.ClearRenderTarget(context);
 
             shaders.BeginFrame(context, currentRealTime, currentElapsedTime);
+            if (shaders.GpuScene != null)
+            {
+                shaders.GpuScene.RenderProxies = renderproxies;
+            }
 
             shaders.EnsureShaderTextures(gameFileCache, renderableCache);
 
@@ -3994,7 +4019,8 @@ namespace CodeWalker.Rendering
                     lastInstanceId = 1; //0 means no id
                 }
                 rginst.Inst.InstanceId = lastInstanceId;
-
+                //what is selected can be drawn in part, and with all its models
+                rginst.Inst.InGpuScene = !isselected && (entity != null) && (shaders.GpuScene?.Submit(entity, rginst.Inst) ?? false);
 
                 RenderableModel[] models = isselected ? rndbl.AllModels : rndbl.HDModels;
 
