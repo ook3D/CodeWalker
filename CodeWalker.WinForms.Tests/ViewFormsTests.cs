@@ -21,6 +21,7 @@ public class ViewFormsTests
     public void ViewIsStyledOnConstructionAndTakesBothThemes(Type type) => StaThread.Run(() =>
     {
         using var form = (Form)Activator.CreateInstance(type)!;
+        using var graphics = new ViewerGraphics(form);
         var tools = Field<Panel>(form, "ToolsPanel");
         var status = Field<StatusStrip>(form, "StatusStrip");
         Assert.Equal(AppTheme.Current.BarBack, tools.BackColor);
@@ -43,6 +44,7 @@ public class ViewFormsTests
     public void ViewCleansUpWithoutEverHavingRendered(Type type) => StaThread.Run(() =>
     {
         using var form = type == typeof(CodeWalker.Forms.ModelForm) ? new CodeWalker.Forms.ModelForm() : (Form)Activator.CreateInstance(type)!;
+        using var graphics = new ViewerGraphics(form);
         var view = (DXForm)form;
         Assert.True(view.ConfirmQuit());
         view.CleanupScene();
@@ -52,6 +54,7 @@ public class ViewFormsTests
     public void WorldToolbarModesStillDriveTheirButtons() => StaThread.Run(() =>
     {
         using var form = new WorldForm();
+        using var graphics = new ViewerGraphics(form);
         foreach (var (button, choice) in new[]
         {
             ("ToolbarSnapButton", "ToolbarSnapToGridButton"),
@@ -83,6 +86,7 @@ public class ViewFormsTests
     public void WorldTabRowsAreEvenlySpacedAndSurviveWidening() => StaThread.Run(() =>
     {
         using var form = new WorldForm();
+        using var graphics = new ViewerGraphics(form);
         var tools = Field<Panel>(form, "ToolsPanel");
         var page = Field<TabPage>(form, "ViewWorldTabPage");
         var combo = Field<ComboBox>(form, "WorldMaxLodComboBox");
@@ -150,6 +154,7 @@ public class ViewFormsTests
     public void RoundedToolsPanelFollowsResizes(Type type) => StaThread.Run(() =>
     {
         using var form = (Form)Activator.CreateInstance(type)!;
+        using var graphics = new ViewerGraphics(form);
         var tools = Field<Panel>(form, "ToolsPanel");
         var drag = Field<Panel>(form, "ToolsDragPanel");
         var tabs = Field<TabControl>(form, "ToolsTabControl");

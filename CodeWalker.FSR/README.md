@@ -19,9 +19,8 @@ Without the DLLs this project builds nothing, and CodeWalker runs with its FSR o
 
 ## How it works
 
-AMD only makes FSR for D3D12 and Vulkan, and CodeWalker renders with D3D11. The wrapper makes a D3D12 device on the same GPU
-and shares the textures and a fence between the two, so the GPU does the waiting and nothing goes through the CPU. This needs
-Windows 10 1703 and a driver with D3D12.
+The wrapper records FSR into the renderer's own D3D12 command list, between the scene and the overlays. The SDK leaves its own
+descriptor heaps, root signature and pipeline behind there, so `DeviceContext.RecordExternal` sets those of the renderer again.
 
 The SDK picks the version: FSR 4 on the Radeon GPUs that can run it, FSR 3.1 on all others. To update, replace the files above
 with those of a newer release. `FFX_UPSCALER_VERSION` in the headers tells the DLL which one this was built for.

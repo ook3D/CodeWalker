@@ -4,7 +4,6 @@ using System.Text.RegularExpressions;
 using CodeWalker.GameFiles;
 using CodeWalker.Rendering;
 using SharpDX;
-using SharpDX.D3DCompiler;
 using SharpDX.Direct3D;
 using CodeWalker.Rendering.Direct3D12;
 using Xunit;
@@ -28,7 +27,7 @@ public class ProjectedLightTests
                     float4(1, 1, 1, 1), 0, 0);
             }
             """;
-        using var code = ShaderBytecode.Compile(source, "main", "cs_5_0");
+        var code = Direct3D12.SceneShaders.Compile(source, "cs_5_0");
         using var device = new Device(DriverType.Warp, DeviceCreationFlags.None);
         var context = device.ImmediateContext;
         using var shader = new ComputeShader(device, code);

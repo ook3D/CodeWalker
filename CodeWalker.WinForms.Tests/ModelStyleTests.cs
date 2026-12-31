@@ -37,6 +37,7 @@ public class ModelStyleTests
     public void ViewerToolbarHasGlyphsAndKeepsItsHandlers() => StaThread.Run(() =>
     {
         using var viewer = new ModelForm();
+        using var graphics = new ViewerGraphics(viewer);
         var toolbar = Field<ToolStrip>(viewer, "MainToolbar");
         Assert.All(toolbar.Items.Cast<ToolStripItem>().Where(i => i is not ToolStripSeparator), i => Assert.NotNull(i.Image));
         Assert.All(Field<ToolStrip>(viewer, "MainToolbar").Items.OfType<ToolStripButton>(), b => Assert.Equal(Color.Empty, b.ImageTransparentColor));
@@ -57,6 +58,7 @@ public class ModelStyleTests
     public void TabsBuiltInCodeAreThemed() => StaThread.Run(() =>
     {
         using var viewer = new ModelForm();
+        using var graphics = new ViewerGraphics(viewer);
         Invoke(viewer, "InitParticleUI");
         Invoke(viewer, "InitMrfUI");
 
@@ -76,6 +78,7 @@ public class ModelStyleTests
     public void EditorWindowsTakeBothThemes() => StaThread.Run(() =>
     {
         using var viewer = new ModelForm();
+        using var graphics = new ViewerGraphics(viewer);
         var png = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".png");
         using (var image = new Bitmap(8, 8))
         {

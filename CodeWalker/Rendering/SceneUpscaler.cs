@@ -23,12 +23,18 @@ namespace CodeWalker.Rendering
     /// </summary>
     public abstract class SceneUpscaler : IDisposable
     {
+        private const int SmallestRenderSize = 32; //in both directions, as the FSR SDK fails to make its smaller textures for a tiny one
         private const float CutDistance = 100.0f; //camera movement in one frame that counts as a teleport
 
         /// <summary>A quick check, without loading anything, for whether it is worth offering an upscaler on this system.</summary>
         public static bool IsSupported(UpscalerType type, Device? device)
         {
-            return false;
+            return type switch
+            {
+                UpscalerType.Dlss => DlssUpscaler.IsSupported(device),
+                UpscalerType.Fsr => FsrUpscaler.IsSupported(device),
+                _ => false,
+            };
         }
 
         /// <summary>Starts the upscaler for a mode, or returns null when the libraries, driver or GPU cannot run it.</summary>
@@ -38,9 +44,15 @@ namespace CodeWalker.Rendering
             {
                 return null;
             }
+            device.ThrowIfLost(); //the SDKs can crash on such a device, and it is not their fault either
             try
             {
-                return (mode.GetUpscaler() == UpscalerType.Dlss) ? DlssUpscaler.Start(device, mode) : FsrUpscaler.Start(device, mode);
+                SceneUpscaler? upscaler = (mode.GetUpscaler() == UpscalerType.Dlss) ? DlssUpscaler.Start(device, mode) : FsrUpscaler.Start(device, mode);
+                if (upscaler == null)
+                {
+                    device.ThrowIfLost();
+                }
+                return upscaler;
             }
             catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
             {
@@ -121,7 +133,20 @@ namespace CodeWalker.Rendering
         //writes the scene to Output. The motion and jitter are in render pixels
         protected abstract bool Evaluate(DeviceContext context, GpuTexture scene, Camera camera, Vector2 jitter, bool reset, float milliseconds);
         protected abstract void Shutdown();
-        protected virtual bool SharesTextures => false; //whether Motion and Output are used from another device
+
+        //the GPU can still be busy with the last frames, which use what the SDKs made. Runs these in the order they came in
+        protected void WhenUnused(Action release)
+        {
+            device.RetireNative(new Released(release));
+        }
+
+        private sealed class Released(Action release) : IDisposable
+        {
+            public void Dispose()
+            {
+                release();
+            }
+        }
 
         /// <summary>For reports: what is upscaling, with its version if known.</summary>
         public virtual string Description => Mode.GetName();
@@ -177,8 +202,13 @@ namespace CodeWalker.Rendering
             if (outputSize != new Size2(width, height))
             {
                 ReleaseBuffers();
+                device.ThrowIfLost();
                 outputSize = new Size2(width, height);
                 failed = !CreateBuffers(context, width, height);
+                if (failed)
+                {
+                    device.ThrowIfLost();
+                }
             }
             if (failed)
             {
@@ -192,13 +222,13 @@ namespace CodeWalker.Rendering
         private bool CreateBuffers(DeviceContext context, int width, int height)
         {
             var output = new Size2(width, height);
-            if (!GetRenderSize(Mode.GetQuality(), output, out var render) || (render.Width <= 0) || (render.Height <= 0))
+            if (!GetRenderSize(Mode.GetQuality(), output, out var render) || (render.Width < SmallestRenderSize) || (render.Height < SmallestRenderSize))
             {
                 return false; //eg the window is too small
             }
             RenderSize = render;
-            Output = new GpuTexture(device, width, height, Format.R16G16B16A16_Float, 1, 0, true, Format.D32_Float, true, SharesTextures);
-            motion = new GpuTexture(device, render.Width, render.Height, Format.R16G16_Float, 1, 0, false, Format.Unknown, false, SharesTextures);
+            Output = new GpuTexture(device, width, height, Format.R16G16B16A16_Float, 1, 0, true, Format.D32_Float, true);
+            motion = new GpuTexture(device, render.Width, render.Height, Format.R16G16_Float, 1, 0, false, Format.Unknown);
             hasFeature = true;
             if (!CreateFeature(context, Mode.GetQuality(), render, output))
             {
@@ -279,6 +309,10 @@ namespace CodeWalker.Rendering
             context.OutputMerger.SetRenderTargets((RenderTargetView?)null);
 
             failed = !Evaluate(context, scene, currentCamera, jitter, reset, elapsed * 1000.0f); //carry on without it from the next frame
+            if (failed)
+            {
+                device.ThrowIfLost();
+            }
 
             context.OutputMerger.DepthStencilState = dsWrite;
             context.OutputMerger.SetRenderTargets(Output.DSV);

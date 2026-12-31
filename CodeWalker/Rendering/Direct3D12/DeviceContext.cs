@@ -849,6 +849,28 @@ namespace CodeWalker.Rendering.Direct3D12
             commands.Dispatch((uint)threadGroupCountX, (uint)threadGroupCountY, (uint)threadGroupCountZ);
         }
 
+        /// <summary>
+        /// Lets code outside the layer record into the command list, such as the upscaler SDKs. It gets the inputs as
+        /// NonPixelShaderResource and the output as UnorderedAccess, and has to leave them like that. What it binds does
+        /// not matter, as the next draw sets everything again.
+        /// </summary>
+        internal bool RecordExternal(ReadOnlySpan<Resource> inputs, Resource? output, Func<IntPtr, bool> record)
+        {
+            SubmitIfLarge();
+            foreach (var input in inputs)
+            {
+                States.RequireExactly(input.Core, D12.ResourceStates.NonPixelShaderResource);
+            }
+            if (output != null)
+            {
+                States.RequireUnordered(output.Core);
+            }
+            States.Flush();
+            var recorded = record(commands.NativePointer);
+            BeginList();
+            return recorded;
+        }
+
         // ---- clears and copies ----
 
         public void ClearRenderTargetView(RenderTargetView? renderTargetView, RawColor4 colorRGBA)

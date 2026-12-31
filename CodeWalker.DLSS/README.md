@@ -2,9 +2,9 @@
 
 A small wrapper that lets the world view use NVIDIA DLSS Super Resolution (no frame generation).
 
-The SDK is not in this repository, because the NVIDIA RTX SDKs License does not allow distributing it on its own or under
-an open source licence. Without it this project builds nothing, and CodeWalker runs with its DLSS option unavailable.
-To build with DLSS, take release v310.9.16 of https://github.com/NVIDIA/DLSS and copy:
+The files in `sdk/` are from release v310.9.16 of https://github.com/NVIDIA/DLSS. The NVIDIA RTX SDKs License does not allow
+distributing the SDK on its own or under an open source licence. Without these files this project builds nothing, and
+CodeWalker runs with its DLSS option unavailable.
 
 | from the SDK | to |
 |---|---|

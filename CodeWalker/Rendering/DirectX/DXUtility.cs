@@ -28,12 +28,6 @@ namespace CodeWalker.Rendering
 
             Buffer b = new Buffer(device, desc);
 
-            //D3D11_SUBRESOURCE_DATA srd;
-            //srd.pSysMem = data;
-            //ComPtr<ID3D11Buffer> b;
-
-            //Try(DXManager::GetDevice()->CreateBuffer(&desc, data != nullptr? &srd : nullptr, &b), name);
-            //DXManager::AddVramUsage(size);
             return b;
         }
 
@@ -54,29 +48,6 @@ namespace CodeWalker.Rendering
             Texture2D t = new Texture2D(device, td);
             return t;
         }
-        //static ComPtr<ID3D11Texture2D> CreateTexture2D(UINT width, UINT height, UINT mipLevels, UINT arraySize, DXGI_FORMAT format, UINT sampleCount, UINT sampleQuality, D3D11_USAGE usage, UINT bindFlags, UINT cpuAccessFlags, UINT miscFlags, const void* data, const string& name)
-        //{
-        //    D3D11_TEXTURE2D_DESC td;
-        //    td.Width = width;
-        //    td.Height = height;
-        //    td.MipLevels = mipLevels;
-        //    td.ArraySize = arraySize;
-        //    td.Format = format;
-        //    td.SampleDesc.Count = sampleCount;
-        //    td.SampleDesc.Quality = sampleQuality;
-        //    td.Usage = usage;
-        //    td.BindFlags = bindFlags;
-        //    td.CPUAccessFlags = cpuAccessFlags;
-        //    td.MiscFlags = miscFlags;
-        //    D3D11_SUBRESOURCE_DATA srd;
-        //    srd.pSysMem = data;
-        //    srd.SysMemPitch = 1;
-        //    srd.SysMemSlicePitch = 0;
-        //    ComPtr<ID3D11Texture2D> t;
-        //    Try(DXManager::GetDevice()->CreateTexture2D(&td, data != nullptr ? &srd : nullptr, &t), name);
-        //    DXManager::AddVramUsage(ElementSize(format) * width * height * arraySize);
-        //    return t;
-        //}
 
 
         public static SamplerState CreateSamplerState(Device device, TextureAddressMode addressU, TextureAddressMode addressV, TextureAddressMode addressW, RawColor4 border, Comparison comparisonFunc, Filter filter, int maxAnisotropy, float maxLOD, float minLOD, float mipLODBias)
@@ -107,23 +78,23 @@ namespace CodeWalker.Rendering
             srvd.Dimension = viewDimension;
             switch (viewDimension)
             {
-                case ShaderResourceViewDimension.Buffer://  D3D11_SRV_DIMENSION_BUFFER:
+                case ShaderResourceViewDimension.Buffer:
                     srvd.Buffer.ElementOffset = mipLevels;
                     srvd.Buffer.ElementWidth = ElementSize(format);
                     srvd.Buffer.ElementCount = arraySize;
                     srvd.Buffer.FirstElement = firstArraySlice;
                     break;
-                case ShaderResourceViewDimension.Texture2D:// D3D11_SRV_DIMENSION_TEXTURE2D:
+                case ShaderResourceViewDimension.Texture2D:
                     srvd.Texture2D.MipLevels = mipLevels;
                     srvd.Texture2D.MostDetailedMip = mostDetailedMip;
                     break;
-                case ShaderResourceViewDimension.Texture2DArray:// D3D11_SRV_DIMENSION_TEXTURE2DARRAY:
+                case ShaderResourceViewDimension.Texture2DArray:
                     srvd.Texture2DArray.MipLevels = mipLevels;
                     srvd.Texture2DArray.MostDetailedMip = mostDetailedMip;
                     srvd.Texture2DArray.ArraySize = arraySize;
                     srvd.Texture2DArray.FirstArraySlice = firstArraySlice;
                     break;
-                case ShaderResourceViewDimension.TextureCube:// D3D11_SRV_DIMENSION_TEXTURECUBE:
+                case ShaderResourceViewDimension.TextureCube:
                     srvd.TextureCube.MipLevels = mipLevels;
                     srvd.TextureCube.MostDetailedMip = mostDetailedMip;
                     break;
@@ -171,15 +142,15 @@ namespace CodeWalker.Rendering
             rtvd.Dimension = viewDimension;
             switch(viewDimension) 
             {
-                case RenderTargetViewDimension.Texture2D:// D3D11_RTV_DIMENSION_TEXTURE2D:
+                case RenderTargetViewDimension.Texture2D:
                     rtvd.Texture2D.MipSlice = mipSlice;
                     break;
-                case RenderTargetViewDimension.Texture2DArray:// D3D11_RTV_DIMENSION_TEXTURE2DARRAY:
+                case RenderTargetViewDimension.Texture2DArray:
                     rtvd.Texture2DArray.MipSlice = mipSlice;
                     rtvd.Texture2DArray.ArraySize = arraySize;
                     rtvd.Texture2DArray.FirstArraySlice = firstArraySlice;
                     break;
-                case RenderTargetViewDimension.Texture2DMultisampled:// D3D11_RTV_DIMENSION_TEXTURE2DMS:
+                case RenderTargetViewDimension.Texture2DMultisampled:
                     break;
             }
             rtv = new RenderTargetView(device, renderTarget, rtvd);
@@ -202,7 +173,7 @@ namespace CodeWalker.Rendering
             DepthStencilViewDescription dsvd = new DepthStencilViewDescription();
             dsvd.Format = format;
             dsvd.Flags = 0;
-            dsvd.Dimension = DepthStencilViewDimension.Texture2DArray;// D3D11_DSV_DIMENSION_TEXTURE2DARRAY;
+            dsvd.Dimension = DepthStencilViewDimension.Texture2DArray;
             dsvd.Texture2DArray.ArraySize = 1;
             dsvd.Texture2DArray.FirstArraySlice = arraySlice;
             dsvd.Texture2DArray.MipSlice = 0;
@@ -237,16 +208,16 @@ namespace CodeWalker.Rendering
                 rm = 0xFF;
                 wm = 0xFF;
                 // Stencil operations if pixel is front-facing
-                frontFace.FailOperation = StencilOperation.Keep;// D3D11_STENCIL_OP_KEEP;
-                frontFace.DepthFailOperation = StencilOperation.Increment;// D3D11_STENCIL_OP_INCR;
-                frontFace.PassOperation = StencilOperation.Keep;// D3D11_STENCIL_OP_KEEP;
-                frontFace.Comparison = Comparison.Always;// D3D11_COMPARISON_ALWAYS;
+                frontFace.FailOperation = StencilOperation.Keep;
+                frontFace.DepthFailOperation = StencilOperation.Increment;
+                frontFace.PassOperation = StencilOperation.Keep;
+                frontFace.Comparison = Comparison.Always;
 
                 // Stencil operations if pixel is back-facing
-                backFace.FailOperation = StencilOperation.Keep;// D3D11_STENCIL_OP_KEEP;
-                backFace.DepthFailOperation = StencilOperation.Decrement;// D3D11_STENCIL_OP_DECR;
-                backFace.PassOperation = StencilOperation.Keep;// D3D11_STENCIL_OP_KEEP;
-                backFace.Comparison = Comparison.Always;// D3D11_COMPARISON_ALWAYS;
+                backFace.FailOperation = StencilOperation.Keep;
+                backFace.DepthFailOperation = StencilOperation.Decrement;
+                backFace.PassOperation = StencilOperation.Keep;
+                backFace.Comparison = Comparison.Always;
             }
 
             return CreateDepthStencilState(device, depthEnable, writeMask, Comparison.LessEqual, stencil, rm, wm, frontFace, backFace);
@@ -256,8 +227,8 @@ namespace CodeWalker.Rendering
         public static RasterizerState CreateRasterizerState(Device device, FillMode fillMode, CullMode cullMode, bool depthClipEnable, bool scissorEnable, bool multisampleEnable, int depthBias, float depthBiasClamp, float slopeScaledDepthBias)
         {
             RasterizerStateDescription drd = new RasterizerStateDescription();
-            drd.FillMode = fillMode; //D3D11_FILL_MODE FillMode;
-            drd.CullMode = cullMode;//D3D11_CULL_MODE CullMode;
+            drd.FillMode = fillMode;
+            drd.CullMode = cullMode;
             drd.IsFrontCounterClockwise = false; //BOOL FrontCounterClockwise;
             drd.DepthBias = depthBias; //INT DepthBias;
             drd.DepthBiasClamp = depthBiasClamp;//FLOAT DepthBiasClamp;

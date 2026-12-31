@@ -41,9 +41,7 @@ namespace CodeWalker
                 {
                     using var stream = typeof(MapIcon).Assembly.GetManifestResourceStream(ResourceName)
                         ?? throw new FileNotFoundException("Embedded map icon not found.", ResourceName);
-                    using var factory = new SharpDX.WIC.ImagingFactory2();
-                    using var bitmap = TextureLoader.LoadBitmap(factory, stream);
-                    Tex = TextureLoader.CreateTexture2DFromBitmap(device, bitmap);
+                    Tex = TextureLoader.LoadTexture(device, stream);
                     TexView = new ShaderResourceView(device, Tex);
                 }
             }

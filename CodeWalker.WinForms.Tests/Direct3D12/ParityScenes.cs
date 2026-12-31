@@ -1,6 +1,3 @@
-// This file is compiled twice: as it is, against SharpDX and Direct3D 11, and once more with DIRECT3D12 defined,
-// against the Direct3D 12 layer. Only the lines up to the namespace differ, so equal pictures show that the layer
-// means the same by the same calls. See the target in the project file.
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -9,24 +6,12 @@ using SharpDX.Direct3D;
 using SharpDX.Mathematics.Interop;
 using Vector2 = System.Numerics.Vector2;
 using Vector4 = System.Numerics.Vector4;
-#if DIRECT3D12
 using CodeWalker.Rendering.Direct3D12;
 using Buffer = CodeWalker.Rendering.Direct3D12.Buffer;
-#else
-using SharpDX.Direct3D11;
-using SharpDX.DXGI;
-using Buffer = SharpDX.Direct3D11.Buffer;
-using Device = SharpDX.Direct3D11.Device;
-using MapFlags = SharpDX.Direct3D11.MapFlags;
-using Resource = SharpDX.Direct3D11.Resource;
-#endif
 
-#if DIRECT3D12
-namespace CodeWalker.WinForms.Tests.Direct3D12.Layer;
-#else
-namespace CodeWalker.WinForms.Tests.Direct3D12.Reference;
-#endif
+namespace CodeWalker.WinForms.Tests.Direct3D12;
 
+/// <summary>Small pictures that between them use everything the renderer asks of the layer.</summary>
 internal sealed class ParityScenes(Device device) : IDisposable
 {
     private const int Size = 64;
@@ -34,7 +19,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
     private readonly DeviceContext context = device.ImmediateContext;
     private readonly List<IDisposable> owned = [];
 
-    public static readonly Dictionary<string, Func<ParityScenes, byte[]>> All = new()
+    public static readonly Dictionary<string, Func<ParityScenes, Part[]>> All = new()
     {
         ["constants discarded for every draw"] = scene => scene.ConstantsPerDraw(),
         ["constants updated between draws"] = scene => scene.UpdatedConstants(),
@@ -175,7 +160,6 @@ internal sealed class ParityScenes(Device device) : IDisposable
     {
         var texture = Texture(format, BindFlags.RenderTarget | more, samples);
         var view = Own(new RenderTargetView(device, texture));
-        // On a real GPU, Direct3D 11 leaves whatever was in the memory before.
         context.ClearRenderTargetView(view, new RawColor4(0, 0, 0, 0));
         return (texture, view);
     }
@@ -217,7 +201,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         context.Draw(3, 0);
     }
 
-    private byte[] Read(Texture2D texture)
+    private Part[] Read(Texture2D texture)
     {
         var description = texture.Description;
         description.Usage = ResourceUsage.Staging;
@@ -226,12 +210,12 @@ internal sealed class ParityScenes(Device device) : IDisposable
         description.OptionFlags = ResourceOptionFlags.None;
         using var staging = new Texture2D(device, description);
         context.CopyResource(texture, staging);
-        var pixel = description.Format switch
+        var (kind, pixel) = description.Format switch
         {
-            Format.R32G32B32A32_Float => 16,
-            Format.R16G16B16A16_Float => 8,
-            Format.R8_UNorm => 1,
-            _ => 4,
+            Format.R32G32B32A32_Float => (PartKind.Float, 16),
+            Format.R16G16B16A16_Float => (PartKind.Half, 8),
+            Format.R8G8B8A8_UNorm or Format.R8G8B8A8_Typeless => (PartKind.Colour, 4),
+            _ => throw new NotSupportedException(description.Format.ToString()),
         };
         var result = new MemoryStream();
         for (var slice = 0; slice < description.ArraySize; slice++)
@@ -249,10 +233,10 @@ internal sealed class ParityScenes(Device device) : IDisposable
                 context.UnmapSubresource(staging, subresource);
             }
         }
-        return result.ToArray();
+        return [new Part(kind, result.ToArray())];
     }
 
-    private byte[] Read(Buffer buffer)
+    private Part[] Read(Buffer buffer)
     {
         var size = buffer.Description.SizeInBytes;
         using var staging = new Buffer(device, new BufferDescription(size, ResourceUsage.Staging, BindFlags.None, CpuAccessFlags.Read, ResourceOptionFlags.None, 0));
@@ -261,10 +245,10 @@ internal sealed class ParityScenes(Device device) : IDisposable
         var result = new byte[size];
         Marshal.Copy(box.DataPointer, result, 0, size);
         context.UnmapSubresource(staging, 0);
-        return result;
+        return [new Part(PartKind.Float, result)]; // no scene has anything else in one
     }
 
-    private static byte[] Join(params byte[][] parts)
+    private static Part[] Join(params Part[][] parts)
     {
         return parts.SelectMany(part => part).ToArray();
     }
@@ -325,7 +309,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
 
     // ---- constants and structured buffers ----
 
-    private byte[] ConstantsPerDraw()
+    private Part[] ConstantsPerDraw()
     {
         var (texture, view) = Target();
         Begin(null, view);
@@ -347,7 +331,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return Read(texture);
     }
 
-    private byte[] UpdatedConstants()
+    private Part[] UpdatedConstants()
     {
         var (texture, view) = Target();
         Begin(null, view);
@@ -372,7 +356,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return Read(texture);
     }
 
-    private byte[] ShortConstants()
+    private Part[] ShortConstants()
     {
         var (texture, view) = Target(Format.R32G32B32A32_Float);
         Begin(null, view);
@@ -394,7 +378,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return Read(texture);
     }
 
-    private byte[] NothingBound()
+    private Part[] NothingBound()
     {
         var (texture, view) = Target(Format.R32G32B32A32_Float);
         Begin(null, view);
@@ -412,7 +396,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return Read(texture);
     }
 
-    private byte[] DynamicStructured()
+    private Part[] DynamicStructured()
     {
         var (texture, view) = Target();
         Begin(null, view);
@@ -432,7 +416,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return Join(Read(texture), Read(buffer));
     }
 
-    private byte[] StructuredStride()
+    private Part[] StructuredStride()
     {
         var (texture, view) = Target(Format.R32G32B32A32_Float);
         Begin(null, view);
@@ -470,7 +454,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         context.Draw(3, 0);
     }
 
-    private byte[] CompressedMips()
+    private Part[] CompressedMips()
     {
         var (texture, view) = Target();
         Begin(null, view);
@@ -489,7 +473,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return Read(texture);
     }
 
-    private byte[] OddPitch()
+    private Part[] OddPitch()
     {
         var (texture, view) = Target();
         Begin(null, view);
@@ -505,7 +489,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return Read(texture);
     }
 
-    private byte[] TextureFormats()
+    private Part[] TextureFormats()
     {
         var (texture, view) = Target(Format.R32G32B32A32_Float);
         Begin(null, view);
@@ -525,7 +509,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return Read(texture);
     }
 
-    private byte[] ArrayAndCube()
+    private Part[] ArrayAndCube()
     {
         var picture = Texture(Format.R8G8B8A8_UNorm, BindFlags.RenderTarget | BindFlags.ShaderResource, mips: 3, slices: 6, options: ResourceOptionFlags.TextureCube);
         for (var i = 0; i < 18; i++)
@@ -561,7 +545,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return Join(Read(texture), Read(picture));
     }
 
-    private byte[] MipViews()
+    private Part[] MipViews()
     {
         // each level is drawn from the one above it, so one texture is read and written at the same time
         var picture = Texture(Format.R32G32B32A32_Float, BindFlags.RenderTarget | BindFlags.ShaderResource, mips: 0);
@@ -586,7 +570,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return Read(picture);
     }
 
-    private byte[] Samplers()
+    private Part[] Samplers()
     {
         var (texture, view) = Target();
         Begin(null, view);
@@ -608,7 +592,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return Read(texture);
     }
 
-    private byte[] UpdatedTexture()
+    private Part[] UpdatedTexture()
     {
         var (texture, view) = Target();
         Begin(null, view);
@@ -657,7 +641,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         context.PixelShader.SetConstantBuffer(2, Constants(new Vector4(r, g, b, a)));
     }
 
-    private byte[] DepthRead()
+    private Part[] DepthRead()
     {
         var (texture, view) = Target(Format.R32G32B32A32_Float);
         var (_, depth, resource) = DepthTarget();
@@ -679,7 +663,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return Join(first, Read(texture));
     }
 
-    private byte[] ReadOnlyDepth()
+    private Part[] ReadOnlyDepth()
     {
         var (texture, view) = Target(Format.R32G32B32A32_Float);
         var (depthTexture, depth, resource) = DepthTarget();
@@ -710,7 +694,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return Read(texture);
     }
 
-    private byte[] ShadowMap()
+    private Part[] ShadowMap()
     {
         // two cascades side by side in one map, drawn without a pixel shader and compared while sampling
         var map = Texture(Format.R32_Typeless, BindFlags.DepthStencil | BindFlags.ShaderResource, width: Size * 2);
@@ -743,7 +727,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return Read(texture);
     }
 
-    private byte[] Stencil()
+    private Part[] Stencil()
     {
         var (texture, view) = Target();
         var (depthTexture, depth, _) = DepthTarget();
@@ -798,7 +782,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return Own(new BlendState(device, description));
     }
 
-    private byte[] Blending()
+    private Part[] Blending()
     {
         var (texture, view) = Target();
         context.ClearRenderTargetView(view, new RawColor4(0.3f, 0.6f, 0.9f, 0.5f));
@@ -834,7 +818,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         }
         """;
 
-    private byte[] IndependentTargets()
+    private Part[] IndependentTargets()
     {
         var targets = Enumerable.Range(0, 4).Select(_ => Target()).ToArray();
         foreach (var (_, view) in targets)
@@ -852,7 +836,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return Join(targets.Select(target => Read(target.Texture)).ToArray());
     }
 
-    private byte[] TargetWithoutOutput()
+    private Part[] TargetWithoutOutput()
     {
         // The second target has no output in the shader, and has to keep what it holds.
         var (first, a) = Target();
@@ -865,7 +849,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return Join(Read(first), Read(second));
     }
 
-    private byte[] EmptyTargetSlot()
+    private Part[] EmptyTargetSlot()
     {
         var (first, a) = Target(samples: 4);
         var (last, d) = Target(samples: 4);
@@ -905,7 +889,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         }
         """;
 
-    private byte[] MultisampleResolve(Format format)
+    private Part[] MultisampleResolve(Format format)
     {
         var (texture, view) = Target(format, 4);
         var depthTexture = Texture(Format.R32G8X24_Typeless, BindFlags.DepthStencil, 4);
@@ -926,7 +910,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return Read(resolved);
     }
 
-    private byte[] MultisampleRead()
+    private Part[] MultisampleRead()
     {
         var picture = Texture(Format.R8G8B8A8_UNorm, BindFlags.RenderTarget | BindFlags.ShaderResource, 4);
         var target = Own(new RenderTargetView(device, picture));
@@ -956,7 +940,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return Read(texture);
     }
 
-    private byte[] AlphaToCoverage()
+    private Part[] AlphaToCoverage()
     {
         var (texture, view) = Target(samples: 4);
         Begin(null, view);
@@ -975,7 +959,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return Read(resolved);
     }
 
-    private byte[] TypelessSrgb()
+    private Part[] TypelessSrgb()
     {
         var texture = Texture(Format.R8G8B8A8_Typeless, BindFlags.RenderTarget | BindFlags.ShaderResource);
         var plain = Own(new RenderTargetView(device, texture, new RenderTargetViewDescription { Format = Format.R8G8B8A8_UNorm, Dimension = RenderTargetViewDimension.Texture2D }));
@@ -994,7 +978,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
 
     // ---- geometry ----
 
-    private byte[] Lines(int samples)
+    private Part[] Lines(int samples)
     {
         var (texture, view) = Target(samples: samples);
         Begin(null, view);
@@ -1052,7 +1036,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         ]));
     }
 
-    private byte[] Indexed()
+    private Part[] Indexed()
     {
         var (texture, view) = Target();
         Begin(null, view);
@@ -1081,7 +1065,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return Read(texture);
     }
 
-    private byte[] Instanced()
+    private Part[] Instanced()
     {
         var (texture, view) = Target();
         Begin(null, view);
@@ -1108,7 +1092,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return Read(texture);
     }
 
-    private byte[] Rasterizer()
+    private Part[] Rasterizer()
     {
         var (texture, view) = Target();
         var (depthTexture, depth, resource) = DepthTarget();
@@ -1140,7 +1124,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
 
     // ---- state ----
 
-    private byte[] TargetStillRead()
+    private Part[] TargetStillRead()
     {
         var (first, a) = Target(more: BindFlags.ShaderResource);
         var (second, b) = Target();
@@ -1165,7 +1149,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return Join(Read(first), Read(second));
     }
 
-    private byte[] StatePutBack()
+    private Part[] StatePutBack()
     {
         // what RenderTargetSwitch does around a pass
         var (first, a) = Target();
@@ -1202,10 +1186,10 @@ internal sealed class ParityScenes(Device device) : IDisposable
         context.Rasterizer.SetViewports(all);
         context.Draw(3, 0);
         var counts = new[] { (byte)viewports.Length, (byte)targets.Count(target => target != null), (byte)(all[0].X / 8), (byte)all[1].Width };
-        return Join(Read(first), Read(second), counts);
+        return Join(Read(first), Read(second), [new Part(PartKind.Exact, counts)]);
     }
 
-    private byte[] DisposedWhileBound()
+    private Part[] DisposedWhileBound()
     {
         var (texture, view) = Target();
         Begin(null, view);
@@ -1239,7 +1223,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return (buffer, Own(new ShaderResourceView(device, buffer)), Own(new UnorderedAccessView(device, buffer)));
     }
 
-    private byte[] ComputeChain()
+    private Part[] ComputeChain()
     {
         var a = Unordered(64, 16);
         var b = Unordered(64, 16);
@@ -1277,7 +1261,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return Join(Read(texture), Read(a.Buffer), Read(b.Buffer));
     }
 
-    private byte[] ComputeCopies()
+    private Part[] ComputeCopies()
     {
         var target = Unordered(16, 16);
         var source = Own(new Buffer(device, 256, ResourceUsage.Dynamic, BindFlags.ShaderResource, CpuAccessFlags.Write, ResourceOptionFlags.BufferStructured, 16));
@@ -1302,7 +1286,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return Read(target.Buffer);
     }
 
-    private byte[] ManyDraws()
+    private Part[] ManyDraws()
     {
         var (texture, view) = Target(Format.R16G16B16A16_Float);
         Begin(null, view);
@@ -1352,7 +1336,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         context.ComputeShader.SetShaderResources(0, 3, new ShaderResourceView?[] { null, null, null });
     }
 
-    private byte[] ReduceTo1D()
+    private Part[] ReduceTo1D()
     {
         var picture = Own(new ShaderResourceView(device, Picture(Format.R32G32B32A32_Float, 100, 60, 0, 0, 16)));
         var target = Unordered(121, 4);
@@ -1360,7 +1344,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return Read(target.Buffer);
     }
 
-    private byte[] ReduceTo0D()
+    private Part[] ReduceTo0D()
     {
         var source = Values(121, 4);
         var target = Unordered(121, 4);
@@ -1368,7 +1352,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return Read(target.Buffer);
     }
 
-    private byte[] LumBlend()
+    private Part[] LumBlend()
     {
         var source = Values(1, 4);
         var target = Values(1, 4);
@@ -1397,7 +1381,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return data;
     }
 
-    private byte[] BloomHorizontal()
+    private Part[] BloomHorizontal()
     {
         // bright enough to pass the threshold of 50
         var bright = Texture(Format.R32G32B32A32_Float, BindFlags.RenderTarget | BindFlags.ShaderResource, width: 320, height: 64);
@@ -1415,7 +1399,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         return Join(Read(bright), Read(target.Buffer));
     }
 
-    private byte[] BloomVertical()
+    private Part[] BloomVertical()
     {
         var source = Values(40 * 120, 16);
         var target = Unordered(40 * 120, 16);
@@ -1445,7 +1429,7 @@ internal sealed class ParityScenes(Device device) : IDisposable
         }
         """;
 
-    private byte[] Cable(string shader, int count)
+    private Part[] Cable(string shader, int count)
     {
         var targets = Enumerable.Range(0, count).Select(_ => Target(count == 1 ? Format.R32G32B32A32_Float : Format.R8G8B8A8_UNorm)).ToArray();
         Begin(null, targets.Select(target => target.View).ToArray());

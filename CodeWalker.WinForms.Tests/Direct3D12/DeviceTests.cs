@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using CodeWalker.Rendering.Direct3D12;
 using SharpDX.Direct3D;
@@ -153,13 +154,13 @@ public sealed class DeviceTests : LayerTest
     }
 
     [Fact]
-    public void FormatSizesMatchDirect3D11()
+    public void FormatSizesAreTheSumOfTheirChannels()
     {
-        var different = Enum.GetValues<Format>().Where(format => !format.ToString().StartsWith("BC") && format != Format.Unknown
-            && SharpDX.DXGI.FormatHelper.SizeOfInBytes((SharpDX.DXGI.Format)format) != FormatHelper.SizeOfInBytes(format));
+        var formats = Enum.GetValues<Format>().Where(format => !format.ToString().StartsWith("BC") && format != Format.Unknown).ToArray();
+        var different = formats.Where(format => FormatHelper.SizeOfInBytes(format)
+            != Regex.Matches(format.ToString(), "[RGBADSXE]([0-9]+)").Sum(channel => int.Parse(channel.Groups[1].Value)) / 8);
 
-        // these take eight bytes, which SharpDX has wrong
-        Assert.Equal([Format.D32_Float_S8X24_UInt, Format.R32_Float_X8X24_Typeless, Format.X32_Typeless_G8X24_UInt], different);
+        Assert.Empty(different);
     }
 
     [Theory]

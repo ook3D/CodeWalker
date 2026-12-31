@@ -1,6 +1,7 @@
-using SharpDX.D3DCompiler;
 using SharpDX.Direct3D;
 using CodeWalker.Rendering.Direct3D12;
+using Vortice.D3DCompiler;
+using Vortice.Direct3D12.Shader;
 using Xunit;
 
 namespace CodeWalker.WinForms.Tests;
@@ -19,7 +20,7 @@ public class EmbeddedShaderTests
             var filename = name["CodeWalker.Shaders.".Length..];
             var bytes = PathUtil.ReadAllBytes("Shaders\\" + filename);
             Assert.Equal(bytes, await PathUtil.ReadAllBytesAsync("Shaders/" + filename));
-            using var reflection = new ShaderReflection(bytes);
+            using var reflection = Compiler.Reflect<ID3D12ShaderReflection>(bytes);
             using DeviceChild shader = (reflection.Description.Version >> 16) switch
             {
                 0 => new PixelShader(device, bytes),

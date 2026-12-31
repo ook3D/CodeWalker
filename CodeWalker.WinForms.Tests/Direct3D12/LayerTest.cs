@@ -70,7 +70,9 @@ public abstract class LayerTest : IDisposable
     /// Everything the debug layer has to say, except that a clear could have been faster, and that a shader has an
     /// output nothing is bound for: Direct3D 11 allows that without a word, and the renderer does it.
     /// </summary>
-    internal List<string> TakeMessages()
+    internal List<string> TakeMessages() => TakeMessages(device);
+
+    internal static List<string> TakeMessages(Device device)
     {
         var messages = device.IsDisposed ? [] : device.TakeDebugMessages();
         messages.RemoveAll(message => message.Contains("MismatchingClearValue", StringComparison.OrdinalIgnoreCase)

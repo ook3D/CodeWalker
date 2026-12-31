@@ -314,7 +314,7 @@ namespace CodeWalker.Rendering
         public bool Multisampled;
         public bool UseDepth;
 
-        public void Init(Device device, int w, int h, Format f, int sc, int sq, bool depth, Format df, bool uav = false, bool shared = false)
+        public void Init(Device device, int w, int h, Format f, int sc, int sq, bool depth, Format df, bool uav = false)
         {
             VramUsage = 0;
             Multisampled = (sc > 1);
@@ -322,7 +322,7 @@ namespace CodeWalker.Rendering
             ResourceUsage u = ResourceUsage.Default;
             BindFlags b = BindFlags.RenderTarget | BindFlags.ShaderResource | (uav ? BindFlags.UnorderedAccess : BindFlags.None);
             RenderTargetViewDimension rtvd = RenderTargetViewDimension.Texture2D;
-            ShaderResourceViewDimension srvd = ShaderResourceViewDimension.Texture2D;// D3D11_SRV_DIMENSION_TEXTURE2D;
+            ShaderResourceViewDimension srvd = ShaderResourceViewDimension.Texture2D;
             int fs = DXUtility.ElementSize(f);
             int wh = w * h;
             // Only expose single-sample depth; multisampled depth sampling is
@@ -417,9 +417,9 @@ namespace CodeWalker.Rendering
                 Texture = null;
             }
         }
-        public GpuTexture(Device device, int w, int h, Format f, int sc, int sq, bool depth, Format df, bool uav = false, bool shared = false)
+        public GpuTexture(Device device, int w, int h, Format f, int sc, int sq, bool depth, Format df, bool uav = false)
         {
-            Init(device, w, h, f, sc, sq, depth, df, uav, shared);
+            Init(device, w, h, f, sc, sq, depth, df, uav);
         }
         public GpuTexture(Device device, int w, int h, Format f, int sc, int sq)
         {
@@ -564,9 +564,9 @@ namespace CodeWalker.Rendering
             BindFlags b = BindFlags.RenderTarget | BindFlags.ShaderResource;
             int fs = DXUtility.ElementSize(f);
             int wh = w * h;
-            BindFlags db = BindFlags.DepthStencil | BindFlags.ShaderResource;// D3D11_BIND_DEPTH_STENCIL;
+            BindFlags db = BindFlags.DepthStencil | BindFlags.ShaderResource;
             RenderTargetViewDimension rtvd = RenderTargetViewDimension.Texture2D;
-            ShaderResourceViewDimension srvd = ShaderResourceViewDimension.Texture2D;// D3D11_SRV_DIMENSION_TEXTURE2D;
+            ShaderResourceViewDimension srvd = ShaderResourceViewDimension.Texture2D;
             DepthStencilViewDimension dsvd = DepthStencilViewDimension.Texture2D;
 
             if (Multisampled)

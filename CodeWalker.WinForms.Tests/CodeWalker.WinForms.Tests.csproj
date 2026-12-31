@@ -11,7 +11,6 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="SharpDX.Direct3D11" Version="4.2.0" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" PrivateAssets="all" />
@@ -22,16 +21,11 @@
   <ItemGroup>
     <RuntimeHostConfigurationOption Include="System.Windows.Forms.AnchorLayoutV2" Value="true" Trim="false" />
   </ItemGroup>
-  <!-- The same scenes once more against the Direct3D 12 layer, see the top of ParityScenes.cs. -->
-  <Target Name="GenerateLayerScenes" BeforeTargets="CoreCompile" Inputs="Direct3D12/ParityScenes.cs;$(MSBuildProjectFile)" Outputs="$(IntermediateOutputPath)ParityScenes.Layer.cs">
-    <PropertyGroup>
-      <ParityScenesText>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/Direct3D12/ParityScenes.cs'))</ParityScenesText>
-    </PropertyGroup>
-    <WriteLinesToFile File="$(IntermediateOutputPath)ParityScenes.Layer.cs" Lines="$([MSBuild]::Escape('#define DIRECT3D12&#10;$(ParityScenesText)'))" Overwrite="true" />
-  </Target>
-  <Target Name="IncludeLayerScenes" BeforeTargets="CoreCompile" DependsOnTargets="GenerateLayerScenes">
-    <ItemGroup>
-      <Compile Include="$(IntermediateOutputPath)ParityScenes.Layer.cs" />
-    </ItemGroup>
-  </Target>
+  <ItemGroup>
+    <EmbeddedResource Include="Direct3D12/ParityScenes.expected" LogicalName="ParityScenes.expected" />
+  </ItemGroup>
+  <!-- For the tests that upscale. They are skipped where these were not built. -->
+  <ItemGroup>
+    <None Include="../CodeWalker.DLSS/bin/Release/*.dll;../CodeWalker.FSR/bin/Release/*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

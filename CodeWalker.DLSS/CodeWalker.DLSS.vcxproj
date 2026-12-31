@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-  <!-- The NVIDIA DLSS SDK files in sdk\ are not part of the repository (see README.md). Without them this project builds
-       nothing, and CodeWalker runs with its DLSS option unavailable. -->
+  <!-- Without the NVIDIA DLSS SDK files in sdk\ (see README.md) this project builds nothing, and CodeWalker runs with its DLSS option unavailable. -->
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|x64">
       <Configuration>Debug</Configuration>

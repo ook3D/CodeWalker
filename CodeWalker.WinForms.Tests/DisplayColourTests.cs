@@ -1,6 +1,5 @@
 using CodeWalker.Rendering;
 using SharpDX;
-using SharpDX.D3DCompiler;
 using SharpDX.Direct3D;
 using CodeWalker.Rendering.Direct3D12;
 using Xunit;
@@ -33,13 +32,13 @@ public class DisplayColourTests
         description.BindFlags = BindFlags.None;
         description.CpuAccessFlags = CpuAccessFlags.Read;
         using var staging = new Texture2D(device, description);
-        using var vertexCode = ShaderBytecode.Compile("""
+        var vertexCode = Direct3D12.SceneShaders.Compile("""
             float4 main(uint id : SV_VertexID) : SV_POSITION {
                 return float4(id == 1 ? 3 : -1, id == 2 ? 3 : -1, 0, 1);
             }
-            """, "main", "vs_4_0");
-        using var pixelCode = ShaderBytecode.Compile(
-            "float4 main() : SV_TARGET { return float4(0.04, 0.18, 0.5, 0.25); }", "main", "ps_4_0");
+            """, "vs_4_0");
+        var pixelCode = Direct3D12.SceneShaders.Compile(
+            "float4 main() : SV_TARGET { return float4(0.04, 0.18, 0.5, 0.25); }", "ps_4_0");
         using var vs = new VertexShader(device, vertexCode);
         using var ps = new PixelShader(device, pixelCode);
         using var rasterizer = new RasterizerState(device, new RasterizerStateDescription {

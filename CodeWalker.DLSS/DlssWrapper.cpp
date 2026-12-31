@@ -1,5 +1,10 @@
-// Flat C exports over the NVIDIA NGX SDK, so the D3D11 renderer can call DLSS Super Resolution through P/Invoke.
-#include <d3d11.h>
+// Flat C exports over the NVIDIA NGX SDK, so the D3D12 renderer can call DLSS Super Resolution through P/Invoke.
+#include <d3d12.h>
+#include <windows.h>
+#include <map>
+#include <mutex>
+#include <new>
+#include <string>
 #include "nvsdk_ngx.h"
 #include "nvsdk_ngx_defs.h"
 #include "nvsdk_ngx_params.h"
@@ -10,81 +15,157 @@
 // A locally generated GUID. NGX needs one from applications that have no ID assigned by NVIDIA.
 static const char* ProjectId = "5b0c1f0e-6a53-4c0e-9d0b-3f1c7f2a86d4";
 
-static NVSDK_NGX_Parameter* Capabilities = nullptr;
-
-DLSS_API void DlssShutdown(ID3D11Device* device)
+// One per window that uses DLSS.
+struct Dlss
 {
-    if (Capabilities != nullptr)
+    ID3D12Device* Device = nullptr;
+    NVSDK_NGX_Parameter* Parameters = nullptr;
+};
+
+// NGX may only be used by one thread at a time, and every window has a render thread of its own.
+static std::mutex Lock;
+
+// D3D12 has one device per GPU in a process, and shutting NGX down on it would end DLSS in all windows. So the last one does it.
+static std::map<ID3D12Device*, int> Users;
+
+// NGX looks for nvngx_dlss.dll next to the program, which is not where this DLL is when another program hosts it.
+static const std::wstring& GetFolder()
+{
+    static const std::wstring folder = []
     {
-        NVSDK_NGX_D3D11_DestroyParameters(Capabilities);
-        Capabilities = nullptr;
+        std::wstring path;
+        HMODULE module = nullptr;
+        if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            reinterpret_cast<LPCWSTR>(&GetFolder), &module))
+        {
+            path.resize(32768);
+            path.resize(GetModuleFileNameW(module, &path[0], (DWORD)path.size()));
+            path.resize(path.find_last_of(L'\\') + 1);
+        }
+        return path;
+    }();
+    return folder;
+}
+
+static NVSDK_NGX_Result AddUser(ID3D12Device* device, const wchar_t* dataPath)
+{
+    auto user = Users.find(device);
+    if (user != Users.end())
+    {
+        user->second++;
+        return NVSDK_NGX_Result_Success;
     }
-    NVSDK_NGX_D3D11_Shutdown1(device);
+    static const wchar_t* const paths[] = { GetFolder().c_str() };
+    NVSDK_NGX_FeatureCommonInfo info = {};
+    info.PathListInfo.Path = paths;
+    info.PathListInfo.Length = 1;
+    NVSDK_NGX_Result result = NVSDK_NGX_D3D12_Init_with_ProjectID(ProjectId, NVSDK_NGX_ENGINE_TYPE_CUSTOM, "1.0", dataPath, device, &info);
+    if (NVSDK_NGX_SUCCEED(result))
+    {
+        device->AddRef();
+        Users[device] = 1;
+    }
+    return result;
+}
+
+static void RemoveUser(ID3D12Device* device)
+{
+    if (--Users[device] == 0)
+    {
+        Users.erase(device);
+        NVSDK_NGX_D3D12_Shutdown1(device);
+        device->Release();
+    }
+}
+
+static void Destroy(Dlss* dlss)
+{
+    if (dlss->Parameters != nullptr)
+    {
+        NVSDK_NGX_D3D12_DestroyParameters(dlss->Parameters);
+    }
+    RemoveUser(dlss->Device);
+    delete dlss;
+}
+
+// The GPU has to be done with every feature, and all of them released.
+DLSS_API void DlssDestroy(Dlss* dlss)
+{
+    std::lock_guard<std::mutex> guard(Lock);
+    Destroy(dlss);
 }
 
 // Returns an NVSDK_NGX_Result: 1 when DLSS can be used on this device.
-DLSS_API int DlssInit(ID3D11Device* device, const wchar_t* dataPath)
+DLSS_API int DlssCreate(ID3D12Device* device, const wchar_t* dataPath, Dlss** created)
 {
-    NVSDK_NGX_Result result = NVSDK_NGX_D3D11_Init_with_ProjectID(ProjectId, NVSDK_NGX_ENGINE_TYPE_CUSTOM, "1.0", dataPath, device);
+    std::lock_guard<std::mutex> guard(Lock);
+    *created = nullptr;
+    NVSDK_NGX_Result result = AddUser(device, dataPath);
     if (NVSDK_NGX_FAILED(result))
     {
         return (int)result;
     }
+    Dlss* dlss = new (std::nothrow) Dlss();
+    if (dlss == nullptr)
+    {
+        RemoveUser(device);
+        return (int)NVSDK_NGX_Result_Fail;
+    }
+    dlss->Device = device;
 
-    result = NVSDK_NGX_D3D11_GetCapabilityParameters(&Capabilities);
+    result = NVSDK_NGX_D3D12_GetCapabilityParameters(&dlss->Parameters);
     if (NVSDK_NGX_FAILED(result))
     {
-        Capabilities = nullptr;
-        DlssShutdown(device);
+        dlss->Parameters = nullptr;
+        Destroy(dlss);
         return (int)result;
     }
 
     int available = 0;
-    Capabilities->Get(NVSDK_NGX_Parameter_SuperSampling_Available, &available);
+    dlss->Parameters->Get(NVSDK_NGX_Parameter_SuperSampling_Available, &available);
     if (available == 0)
     {
         int reason = (int)NVSDK_NGX_Result_FAIL_FeatureNotSupported;
-        Capabilities->Get(NVSDK_NGX_Parameter_SuperSampling_FeatureInitResult, &reason);
-        DlssShutdown(device);
+        dlss->Parameters->Get(NVSDK_NGX_Parameter_SuperSampling_FeatureInitResult, &reason);
+        Destroy(dlss);
         return (reason == (int)NVSDK_NGX_Result_Success) ? (int)NVSDK_NGX_Result_FAIL_FeatureNotSupported : reason;
     }
+    *created = dlss;
     return (int)NVSDK_NGX_Result_Success;
 }
 
-DLSS_API int DlssGetRenderSize(int quality, unsigned int width, unsigned int height, unsigned int* renderWidth, unsigned int* renderHeight)
+DLSS_API int DlssGetRenderSize(Dlss* dlss, int quality, unsigned int width, unsigned int height, unsigned int* renderWidth, unsigned int* renderHeight)
 {
-    if (Capabilities == nullptr)
-    {
-        return (int)NVSDK_NGX_Result_FAIL_NotInitialized;
-    }
+    std::lock_guard<std::mutex> guard(Lock);
+    *renderWidth = 0;
+    *renderHeight = 0;
     void* callback = nullptr;
-    Capabilities->Get(NVSDK_NGX_Parameter_DLSSOptimalSettingsCallback, &callback);
+    dlss->Parameters->Get(NVSDK_NGX_Parameter_DLSSOptimalSettingsCallback, &callback);
     if (callback == nullptr)
     {
         return (int)NVSDK_NGX_Result_FAIL_OutOfDate;
     }
-    Capabilities->Set(NVSDK_NGX_Parameter_Width, width);
-    Capabilities->Set(NVSDK_NGX_Parameter_Height, height);
-    Capabilities->Set(NVSDK_NGX_Parameter_PerfQualityValue, quality);
-    Capabilities->Set(NVSDK_NGX_Parameter_RTXValue, 0);
-    NVSDK_NGX_Result result = ((PFN_NVSDK_NGX_DLSS_GetOptimalSettingsCallback)callback)(Capabilities);
+    dlss->Parameters->Set(NVSDK_NGX_Parameter_Width, width);
+    dlss->Parameters->Set(NVSDK_NGX_Parameter_Height, height);
+    dlss->Parameters->Set(NVSDK_NGX_Parameter_PerfQualityValue, quality);
+    dlss->Parameters->Set(NVSDK_NGX_Parameter_RTXValue, 0);
+    NVSDK_NGX_Result result = ((PFN_NVSDK_NGX_DLSS_GetOptimalSettingsCallback)callback)(dlss->Parameters);
     if (NVSDK_NGX_SUCCEED(result))
     {
-        Capabilities->Get(NVSDK_NGX_Parameter_OutWidth, renderWidth);
-        Capabilities->Get(NVSDK_NGX_Parameter_OutHeight, renderHeight);
+        dlss->Parameters->Get(NVSDK_NGX_Parameter_OutWidth, renderWidth);
+        dlss->Parameters->Get(NVSDK_NGX_Parameter_OutHeight, renderHeight);
     }
     return (int)result;
 }
 
-DLSS_API int DlssCreateFeature(ID3D11DeviceContext* context, int quality, unsigned int renderWidth, unsigned int renderHeight,
+// Records into the command list, which has to reach the GPU before or with the first DlssEvaluate.
+DLSS_API int DlssCreateFeature(Dlss* dlss, ID3D12GraphicsCommandList* list, int quality, unsigned int renderWidth, unsigned int renderHeight,
     unsigned int width, unsigned int height, NVSDK_NGX_Handle** feature)
 {
-    if (Capabilities == nullptr)
-    {
-        return (int)NVSDK_NGX_Result_FAIL_NotInitialized;
-    }
+    std::lock_guard<std::mutex> guard(Lock);
+    *feature = nullptr;
     // Performance mode defaults to preset M, whose extra cost at 4K is more than the smaller scene saves over Quality.
-    Capabilities->Set(NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_Performance, (unsigned int)NVSDK_NGX_DLSS_Hint_Render_Preset_K);
+    dlss->Parameters->Set(NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_Performance, (unsigned int)NVSDK_NGX_DLSS_Hint_Render_Preset_K);
     NVSDK_NGX_DLSS_Create_Params params = {};
     params.Feature.InWidth = renderWidth;
     params.Feature.InHeight = renderHeight;
@@ -93,18 +174,17 @@ DLSS_API int DlssCreateFeature(ID3D11DeviceContext* context, int quality, unsign
     params.Feature.InPerfQualityValue = (NVSDK_NGX_PerfQuality_Value)quality;
     params.InFeatureCreateFlags = NVSDK_NGX_DLSS_Feature_Flags_IsHDR | NVSDK_NGX_DLSS_Feature_Flags_MVLowRes
         | NVSDK_NGX_DLSS_Feature_Flags_DepthInverted | NVSDK_NGX_DLSS_Feature_Flags_AutoExposure;
-    return (int)NGX_D3D11_CREATE_DLSS_EXT(context, feature, Capabilities, &params);
+    return (int)NGX_D3D12_CREATE_DLSS_EXT(list, 1, 1, feature, dlss->Parameters, &params);
 }
 
-DLSS_API int DlssEvaluate(ID3D11DeviceContext* context, NVSDK_NGX_Handle* feature, ID3D11Resource* colour, ID3D11Resource* depth,
-    ID3D11Resource* motion, ID3D11Resource* output, unsigned int renderWidth, unsigned int renderHeight,
+// Records into the command list. The inputs have to be in NON_PIXEL_SHADER_RESOURCE and the output in UNORDERED_ACCESS, and stay so.
+// It leaves its own descriptor heaps, root signature and pipeline set.
+DLSS_API int DlssEvaluate(Dlss* dlss, ID3D12GraphicsCommandList* list, NVSDK_NGX_Handle* feature, ID3D12Resource* colour, ID3D12Resource* depth,
+    ID3D12Resource* motion, ID3D12Resource* output, unsigned int renderWidth, unsigned int renderHeight,
     float jitterX, float jitterY, int reset, float frameMilliseconds)
 {
-    if (Capabilities == nullptr)
-    {
-        return (int)NVSDK_NGX_Result_FAIL_NotInitialized;
-    }
-    NVSDK_NGX_D3D11_DLSS_Eval_Params params = {};
+    std::lock_guard<std::mutex> guard(Lock);
+    NVSDK_NGX_D3D12_DLSS_Eval_Params params = {};
     params.Feature.pInColor = colour;
     params.Feature.pInOutput = output;
     params.pInDepth = depth;
@@ -115,13 +195,12 @@ DLSS_API int DlssEvaluate(ID3D11DeviceContext* context, NVSDK_NGX_Handle* featur
     params.InRenderSubrectDimensions.Height = renderHeight;
     params.InReset = reset;
     params.InFrameTimeDeltaInMsec = frameMilliseconds;
-    return (int)NGX_D3D11_EVALUATE_DLSS_EXT(context, feature, Capabilities, &params);
+    return (int)NGX_D3D12_EVALUATE_DLSS_EXT(list, feature, dlss->Parameters, &params);
 }
 
+// Frees its textures at once, so the GPU has to be done with it.
 DLSS_API void DlssReleaseFeature(NVSDK_NGX_Handle* feature)
 {
-    if (feature != nullptr)
-    {
-        NVSDK_NGX_D3D11_ReleaseFeature(feature);
-    }
+    std::lock_guard<std::mutex> guard(Lock);
+    NVSDK_NGX_D3D12_ReleaseFeature(feature);
 }

@@ -167,6 +167,61 @@ public sealed class StateTrackingTests : LayerTest
         }
     }
 
+    /// <summary>As the upscaler SDKs do: their own heaps, root signatures and pipelines, and barriers that end where they began.</summary>
+    [Fact]
+    public void EverythingBoundIsSetAgainAfterCodeOutsideTheLayer()
+    {
+        using var scene = new TestScene(Device, "Texture2D t : register(t3); SamplerState s : register(s2); cbuffer C : register(b0) { float4 colour; }; float4 main() : SV_Target { return t.SampleLevel(s, 0.5, 0) + colour; }");
+        using var picture = TestScene.Pixel(Device, new Vector4(1, 2, 3, 4));
+        using var sampler = new SamplerState(Device, SamplerStateDescription.Default());
+        Context.PixelShader.SetShaderResource(3, picture);
+        Context.PixelShader.SetSampler(2, sampler);
+        TestScene.Write(Context, scene.Constants, new Vector4(10));
+        using var add = new ComputeShader(Device, SceneShaders.Compile("StructuredBuffer<float4> a : register(t0); RWStructuredBuffer<float4> b : register(u0); [numthreads(1,1,1)] void main() { b[0] += a[0]; }", "cs_5_0"));
+        using var source = Buffer.Create(Device, BindFlags.ShaderResource, new[] { new Vector4(5) }, 16, ResourceUsage.Immutable, CpuAccessFlags.None, ResourceOptionFlags.BufferStructured, 16);
+        using var sourceView = new ShaderResourceView(Device, source);
+        using var sum = new Buffer(Device, 16, ResourceUsage.Default, BindFlags.ShaderResource | BindFlags.UnorderedAccess, CpuAccessFlags.None, ResourceOptionFlags.BufferStructured, 16);
+        using var sumView = new UnorderedAccessView(Device, sum);
+        Context.ComputeShader.Set(add);
+        Context.ComputeShader.SetShaderResource(0, sourceView);
+        Context.ComputeShader.SetUnorderedAccessView(0, sumView);
+        // sampled by mip, so that it has a state for each when it is handed over
+        var input = scene.Texture(Format.R32G32B32A32_Float, BindFlags.RenderTarget | BindFlags.ShaderResource, 2, 2, 2);
+        using var mip = new RenderTargetView(Device, input, new RenderTargetViewDescription { Format = Format.R32G32B32A32_Float, Dimension = RenderTargetViewDimension.Texture2D, Texture2D = new() { MipSlice = 1 } });
+        var output = scene.Texture(Format.R32G32B32A32_Float, BindFlags.RenderTarget | BindFlags.ShaderResource | BindFlags.UnorderedAccess);
+        using var root = Device.Native.CreateRootSignature(new Vortice.Direct3D12.RootSignatureDescription1());
+        using var heap = Device.Native.CreateDescriptorHeap(new Vortice.Direct3D12.DescriptorHeapDescription(Vortice.Direct3D12.DescriptorHeapType.ConstantBufferViewShaderResourceViewUnorderedAccessView, 1, Vortice.Direct3D12.DescriptorHeapFlags.ShaderVisible));
+
+        for (var i = 0; i < 8; i++)
+        {
+            scene.DrawPixel(i);
+            Context.Dispatch(1, 1, 1);
+            Context.ClearRenderTargetView(mip, new RawColor4(i, 0, 0, 0));
+            Assert.Equal(i != 3, Context.RecordExternal([input], output, pointer =>
+            {
+                Assert.Equal((ResourceStates.NonPixelShaderResource, ResourceStates.UnorderedAccess), (input.Core.State, output.Core.State));
+                System.Runtime.InteropServices.Marshal.AddRef(pointer);
+                using var list = new Vortice.Direct3D12.ID3D12GraphicsCommandList(pointer);
+                list.SetDescriptorHeaps([heap]);
+                list.SetGraphicsRootSignature(root);
+                list.SetComputeRootSignature(root);
+                list.IASetPrimitiveTopology(Vortice.Direct3D.PrimitiveTopology.LineList);
+                list.RSSetViewport(new Vortice.Mathematics.Viewport(5, 5));
+                list.RSSetScissorRect(new Vortice.RawRect(0, 0, 1, 1));
+                list.OMSetRenderTargets([], null);
+                list.ResourceBarrierTransition(input.Core.Native!, ResourceStates.NonPixelShaderResource, ResourceStates.CopySource);
+                list.ResourceBarrierTransition(input.Core.Native!, ResourceStates.CopySource, ResourceStates.NonPixelShaderResource);
+                return i != 3;
+            }));
+        }
+
+        Assert.All(scene.Read().Take(8), value => Assert.Equal(new Vector4(11, 12, 13, 14), value));
+        using var copy = new Buffer(Device, new BufferDescription(16, ResourceUsage.Staging, BindFlags.None, CpuAccessFlags.Read, ResourceOptionFlags.None, 0));
+        Context.CopyResource(sum, copy);
+        Assert.Equal(40, Marshal.PtrToStructure<Vector4>(Context.MapSubresource(copy, 0, MapMode.Read, MapFlags.None).DataPointer).X);
+        Context.UnmapSubresource(copy, 0);
+    }
+
     [Fact]
     public void StatesSurviveASubmission()
     {

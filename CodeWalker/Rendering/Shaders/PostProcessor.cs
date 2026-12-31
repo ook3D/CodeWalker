@@ -479,7 +479,7 @@ namespace CodeWalker.Rendering
 
             if (Multisampled && UsePrimary)
             {
-                int sr = 0;// D3D11CalcSubresource(0, 0, 1);
+                int sr = 0;
                 context.ResolveSubresource(Primary.TextureMS, sr, Primary.Texture, sr, Format.R32G32B32A32_Float);
             }
 
@@ -729,10 +729,6 @@ namespace CodeWalker.Rendering
             if (constantBuffer != null)
             {
                 //make sure buffer is updated first...
-                //D3D11_MAPPED_SUBRESOURCE mappedResource;
-                //dc->Map(constantBuffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mappedResource);
-                //memcpy(mappedResource.pData, constantData, constantDataSize);
-                //dc->Unmap(constantBuffer, 0);
                 context.ComputeShader.SetConstantBuffer(0, constantBuffer); //dc->CSSetConstantBuffers(0, 1, &constantBuffer);
             }
 
@@ -756,21 +752,13 @@ namespace CodeWalker.Rendering
             RenderTargetView[] aRTViews = { toRTV };
             context.OutputMerger.SetRenderTargets(toRTV);
 
-            //D3D11_MAPPED_SUBRESOURCE mappedResource;
-            //dc->Map(ReduceCSVars.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mappedResource);
-            //UINT* p = (UINT*)mappedResource.pData;
-            //p[0] = w;
-            //p[1] = h;
-            //dc->Unmap(ReduceCSVars.Get(), 0);
-            //ID3D11Buffer* ppCB[1] = { ReduceCSVars.Get() };
-            //dc->PSSetConstantBuffers(0, 1, ppCB);
             ReduceCSVars.Vars.dimx = (uint)w;
             ReduceCSVars.Vars.dimy = (uint)h;
             ReduceCSVars.Update(context);
             ReduceCSVars.SetPSCBuffer(context, 0);
 
             //DrawFullScreenQuad11( pd3dImmediateContext, g_pDumpBufferPS, dwWidth, dwHeight );
-            //ViewportF[] vpOld = new ViewportF[15];// [D3D11_VIEWPORT_AND_SCISSORRECT_MAX_INDEX];
+            //ViewportF[] vpOld = new ViewportF[15];
             //UINT nViewPorts = 1;
             //dc->RSGetViewports(&nViewPorts, vpOld);
             context.Rasterizer.GetViewports(vpOld);

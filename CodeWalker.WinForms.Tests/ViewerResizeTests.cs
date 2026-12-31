@@ -57,6 +57,7 @@ public class ViewerResizeTests
     public void AViewerCanBeResizedBeforeItIsShown(string name) => StaThread.Run(() =>
     {
         using var form = Viewers[name]();
+        using var graphics = new ViewerGraphics(form);
         var renderer = (Renderer)Field(form, "Renderer")!;
         foreach (var size in new[] { new Size(901, 503), new Size(640, 377) })
         {

@@ -1,7 +1,7 @@
 # Render reference
 
 Takes pictures and frame times of fixed scenes from a built CodeWalker, and compares two such captures. It is for checking
-the Direct3D 12 renderer against Direct3D 11.
+that a change to the renderer leaves its pictures alone.
 
 Needs Windows, a GTA V folder that CodeWalker is already set up for, the .NET SDK and Python with Pillow. The primary screen
 must be at least 1920x1080. Leave the windows alone while it runs: they are on top and take no input, and a run that another

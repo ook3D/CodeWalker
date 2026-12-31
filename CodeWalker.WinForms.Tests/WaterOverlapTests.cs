@@ -1,7 +1,6 @@
 using System.Reflection;
 using CodeWalker.Rendering;
 using SharpDX;
-using SharpDX.D3DCompiler;
 using SharpDX.Direct3D;
 using CodeWalker.Rendering.Direct3D12;
 using Xunit;
@@ -20,18 +19,18 @@ public class WaterOverlapTests
         var context = device.ImmediateContext;
         var shaders = new ShaderManager(device, new DXManager());
         T State<T>(string name) => (T)typeof(ShaderManager).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(shaders)!;
-        using var vertexCode = ShaderBytecode.Compile("""
+        var vertexCode = Direct3D12.SceneShaders.Compile("""
             cbuffer Scene : register(b0) { float4 Depth; };
             float4 main(uint id : SV_VertexID) : SV_POSITION {
                 uint corner = id % 3;
                 return float4(corner == 1 ? 3 : -1, corner == 2 ? 3 : -1, Depth.x, 1);
             }
-            """, "main", "vs_4_0");
-        using var pixelCode = ShaderBytecode.Compile("""
+            """, "vs_4_0");
+        var pixelCode = Direct3D12.SceneShaders.Compile("""
             float4 main(float4 position : SV_POSITION) : SV_TARGET {
                 return position.z < 0.6 ? float4(1,0,0,0.5) : float4(0,1,0,0.5);
             }
-            """, "main", "ps_4_0");
+            """, "ps_4_0");
         using var vs = new VertexShader(device, vertexCode);
         using var ps = new PixelShader(device, pixelCode);
         using var constants = new CodeWalker.Rendering.Direct3D12.Buffer(device, 16, ResourceUsage.Default,

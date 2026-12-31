@@ -3,91 +3,110 @@ using Xunit;
 
 namespace CodeWalker.WinForms.Tests.Direct3D12;
 
-/// <summary>Draws every scene through Direct3D 11 and through the layer, both on the same adapter.</summary>
+/// <summary>Draws every scene, and compares it with what Direct3D 11 drew. See ExpectedPictures.</summary>
 public sealed class ParityTests : LayerTest
 {
-    // On a busy machine the software adapter now and then loses part of a picture, also with nothing but Direct3D 11 in
-    // the process. Everything is made anew for another attempt, so what the layer gets wrong stays wrong.
+    // On a busy machine the software adapter now and then loses part of a picture, which it also did with Direct3D 11.
+    // Everything is made anew for another attempt, so what the layer gets wrong stays wrong.
     private static readonly int attempts = Driver == DriverType.Warp ? 3 : 1;
 
-    // The two software rasterisers round a filtered texel to 8 bits differently by one. The scenes that filter into
-    // float targets agree to the last bit, and on a real GPU all of them do.
-    private static readonly HashSet<string> rounded = Driver == DriverType.Warp ? ["samplers", "states disposed while bound"] : [];
+    // How precisely it filters, where lines run and which samples alpha covers is up to the GPU.
+    private static readonly string[] dependOnGpu =
+    [
+        "samplers", "block compressed mips", "odd row pitch", "many draws with many textures", "alpha to coverage", "lines",
+        "multisampled lines", "culling and depth bias",
+    ];
 
-    public static TheoryData<string> Scenes => new(Reference.ParityScenes.All.Keys);
+    public static TheoryData<string> Scenes => new(ParityScenes.All.Keys.Where(CanCompare));
 
-    private static byte[] DrawReference(string name)
+    private static bool CanCompare(string name)
     {
-        using var device = new SharpDX.Direct3D11.Device(Driver);
-        using var scene = new Reference.ParityScenes(device);
-        return Reference.ParityScenes.All[name](scene);
+        return Driver == DriverType.Warp || !dependOnGpu.Contains(name);
     }
 
-    private static byte[] DrawLayer(string name)
+    private static Part[] Draw(string name)
     {
         using var device = CreateDevice();
-        using var scene = new Layer.ParityScenes(device);
-        return Layer.ParityScenes.All[name](scene);
+        using var scene = new ParityScenes(device);
+        return ParityScenes.All[name](scene);
     }
 
-    private static string? Compare(string name, byte[] expected, byte[] actual)
-    {
-        Assert.Equal(expected.Length, actual.Length);
-        var tolerance = rounded.Contains(name) ? 1 : 0;
-        var different = Enumerable.Range(0, expected.Length).Where(i => Math.Abs(expected[i] - actual[i]) > tolerance).ToArray();
-        return different.Length == 0 ? null : $"{name}: {different.Length} of {expected.Length} bytes differ, the first at {different[0]}: "
-            + string.Join(", ", different.Take(8).Select(i => $"{expected[i]:X2}/{actual[i]:X2}"));
-    }
-
-    /// <summary>The picture both agree on.</summary>
-    private static byte[] DrawBoth(string name)
+    /// <summary>What stayed wrong in every attempt, or null.</summary>
+    private static string? FindDifference(string name)
     {
         string? difference = null;
         for (var i = 0; i < attempts; i++)
         {
-            var expected = DrawReference(name);
-            difference = Compare(name, expected, DrawLayer(name));
+            difference = ExpectedPictures.Compare(name, ExpectedPictures.Get(name), Draw(name));
             if (difference == null)
             {
-                return expected;
+                break;
             }
         }
-        Assert.Fail(difference);
-        return [];
+        return difference;
     }
 
     [Theory]
     [MemberData(nameof(Scenes))]
-    public void LayerDrawsWhatDirect3D11Draws(string name)
+    public void SceneIsDrawnAsExpected(string name)
     {
-        Assert.True(DrawBoth(name).Distinct().Count() > 1, "The scene is empty, so it proves nothing.");
+        Assert.True(ExpectedPictures.Get(name).SelectMany(part => part.Data).Distinct().Count() > 1, "The picture is empty, so it proves nothing.");
+        var difference = FindDifference(name);
+        Assert.True(difference == null, difference);
     }
 
     /// <summary>As with several windows open, each with a render thread and a device that shares the native one.</summary>
     [Fact]
     public void DevicesOnSeveralThreadsDrawTheSame()
     {
-        var pictures = Reference.ParityScenes.All.Keys.Select(name => (Name: name, Expected: DrawBoth(name))).ToArray();
-        List<string> DrawAll(int first)
-        {
-            var differences = new List<string>();
-            for (var i = 0; i < pictures.Length; i++)
-            {
-                var (name, expected) = pictures[(first + i) % pictures.Length];
-                string? difference = "";
-                for (var attempt = 0; attempt < attempts && difference != null; attempt++)
-                {
-                    difference = Compare(name, expected, DrawLayer(name));
-                }
-                if (difference != null)
-                {
-                    differences.Add(difference);
-                }
-            }
-            return differences;
-        }
-        var threads = Enumerable.Range(0, 4).Select(i => Task.Factory.StartNew(() => DrawAll(i * 7), TaskCreationOptions.LongRunning)).ToArray();
+        var names = ParityScenes.All.Keys.Where(CanCompare).ToArray();
+        var threads = Enumerable.Range(0, 4).Select(thread => Task.Factory.StartNew(
+            () => Enumerable.Range(thread * 7, names.Length).Select(i => FindDifference(names[i % names.Length])).OfType<string>().ToArray(),
+            TaskCreationOptions.LongRunning)).ToArray();
 
         Assert.Empty(Task.WhenAll(threads).GetAwaiter().GetResult().SelectMany(differences => differences));
+    }
+
+    [Theory]
+    [InlineData("blending", 3, false)]
+    [InlineData("blending", 2, true)]
+    [InlineData("nothing bound", 0.02f, false)]
+    [InlineData("nothing bound", 0.005f, true)]
+    [InlineData("many draws with many textures", 0.02f, false)]
+    public void ComparisonFindsASmallError(string name, float error, bool accepted)
+    {
+        var expected = ExpectedPictures.Get(name);
+        var part = expected[0] with { Data = (byte[])expected[0].Data.Clone() };
+        const int offset = 64 * 8; // one channel of one pixel
+        switch (part.Kind)
+        {
+            case PartKind.Colour:
+                part.Data[offset] = (byte)(part.Data[offset] + (part.Data[offset] < 128 ? error : -error));
+                break;
+            case PartKind.Half:
+                BitConverter.TryWriteBytes(part.Data.AsSpan(offset), (Half)Change((float)BitConverter.ToHalf(part.Data, offset), error));
+                break;
+            default:
+                BitConverter.TryWriteBytes(part.Data.AsSpan(offset), Change(BitConverter.ToSingle(part.Data, offset), error));
+                break;
+        }
+        Assert.Equal(accepted, ExpectedPictures.Compare(name, expected, [part, .. expected[1..]]) == null);
+    }
+
+    private static float Change(float value, float error) => value + error * Math.Max(1, Math.Abs(value));
+
+    /// <summary>Also writes the file when asked to, see ExpectedPictures.</summary>
+    [Fact]
+    public void ExpectedPicturesAreCompleteOrWritten()
+    {
+        if (Environment.GetEnvironmentVariable("CODEWALKER_WRITE_EXPECTED") == "1")
+        {
+            Assert.Equal(DriverType.Warp, Driver);
+            var pictures = ParityScenes.All.Keys.ToDictionary(name => name, Draw);
+            Assert.All(pictures, picture => Assert.Null(ExpectedPictures.Compare(picture.Key, picture.Value, Draw(picture.Key))));
+            ExpectedPictures.Save(ExpectedPictures.GetPath(), pictures);
+            return;
+        }
+        Assert.Equal(ParityScenes.All.Keys, ExpectedPictures.Names);
     }
 }

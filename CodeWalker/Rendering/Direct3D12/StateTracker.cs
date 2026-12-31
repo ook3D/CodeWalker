@@ -114,6 +114,29 @@ namespace CodeWalker.Rendering.Direct3D12
             }
         }
 
+        /// <summary>For code outside the layer, which names the state itself, so no other read state may be left in it.</summary>
+        public void RequireExactly(ResourceCore resource, D12.ResourceStates wanted)
+        {
+            if (resource.SubresourceStates is { } states)
+            {
+                StartResource(resource);
+                for (var i = 0; i < states.Length; i++)
+                {
+                    if (states[i] != wanted)
+                    {
+                        Add(resource, states[i], wanted, (uint)i);
+                    }
+                }
+                resource.SubresourceStates = null;
+            }
+            else if (resource.State != wanted)
+            {
+                StartResource(resource);
+                Add(resource, resource.State, wanted, AllSubresources);
+            }
+            resource.State = wanted;
+        }
+
         /// <summary>Makes the next unordered access wait for the writes of the previous one.</summary>
         public void RequireUnordered(ResourceCore resource)
         {

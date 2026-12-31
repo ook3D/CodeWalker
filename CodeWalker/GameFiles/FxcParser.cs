@@ -1,5 +1,8 @@
-﻿using SharpDX.D3DCompiler;
-using System;
+﻿using System;
+using System.Runtime.InteropServices;
+using Vortice.D3DCompiler;
+using Vortice.Direct3D12;
+using Vortice.Direct3D12.Shader;
 
 namespace CodeWalker.GameFiles
 {
@@ -9,31 +12,26 @@ namespace CodeWalker.GameFiles
 
         public static bool ParseShader(FxcShader shader)
         {
-            ShaderBytecode ByteCodeObj;
-            ShaderProfile ShaderProfile;
-
             try
             {
-                ByteCodeObj = new ShaderBytecode(shader.ByteCode);
+                using var reflection = Compiler.Reflect<ID3D12ShaderReflection>(shader.ByteCode);
+                uint version = reflection.Description.Version;
 
-                ShaderProfile = ByteCodeObj.GetVersion();
-
-
-                switch (ShaderProfile.Version)
+                switch ((ShaderVersionType)(version >> 16))
                 {
-                    case ShaderVersion.VertexShader:
-                    case ShaderVersion.PixelShader:
-                    case ShaderVersion.GeometryShader:
+                    case ShaderVersionType.VertexShader:
+                    case ShaderVersionType.PixelShader:
+                    case ShaderVersionType.GeometryShader:
                         //VersionMajor = br.ReadByte();//4,5 //appears to be shader model version
                         //VersionMinor = br.ReadByte(); //perhaps shader minor version
                         break;
                     default:
-                        shader.VersionMajor = (byte)ShaderProfile.Major;
-                        shader.VersionMinor = (byte)ShaderProfile.Minor;
+                        shader.VersionMajor = (byte)((version >> 4) & 0xF);
+                        shader.VersionMinor = (byte)(version & 0xF);
                         break;
                 }
 
-                shader.Disassembly = ByteCodeObj.Disassemble();
+                shader.Disassembly = Disassemble(shader.ByteCode);
 
             }
             catch (Exception ex)
@@ -43,6 +41,15 @@ namespace CodeWalker.GameFiles
             }
 
             return true;
+        }
+
+        private static unsafe string Disassemble(byte[] bytecode)
+        {
+            fixed (byte* data = bytecode)
+            {
+                using var text = Compiler.Disassemble((IntPtr)data, (uint)bytecode.Length, DisasmFlags.None, string.Empty);
+                return Marshal.PtrToStringAnsi(text.BufferPointer) ?? string.Empty;
+            }
         }
 
     }

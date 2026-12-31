@@ -2,7 +2,6 @@ using CodeWalker.GameFiles;
 using CodeWalker.Rendering;
 using CodeWalker.World;
 using SharpDX;
-using SharpDX.D3DCompiler;
 using SharpDX.Direct3D;
 using CodeWalker.Rendering.Direct3D12;
 using Xunit;
@@ -74,7 +73,7 @@ public class AmbientScaleTests
         Assert.NotNull(root);
         using var device = new Device(DriverType.Warp, DeviceCreationFlags.None);
         var context = device.ImmediateContext;
-        using var vertexCode = ShaderBytecode.Compile("""
+        var vertexCode = Direct3D12.SceneShaders.Compile("""
             struct Output {
                 float4 Position : SV_POSITION; float3 Normal : NORMAL;
                 float2 Texcoord0 : TEXCOORD0; float2 Texcoord1 : TEXCOORD1; float2 Texcoord2 : TEXCOORD2;
@@ -89,7 +88,7 @@ public class AmbientScaleTests
                 o.Tangent = float4(1,0,0,0); o.Bitangent = float4(0,1,0,0); o.CamRelPos = float3(0,0,-1);
                 return o;
             }
-            """, "main", "vs_4_0");
+            """, "vs_4_0");
         using var vs = new VertexShader(device, vertexCode);
         using var ps = new PixelShader(device, File.ReadAllBytes(Path.Combine(root.FullName, "Shaders",
             deferred ? "BasicPS_Deferred.cso" : "BasicPS.cso")));

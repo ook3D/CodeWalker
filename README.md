@@ -8,7 +8,7 @@
 - 4GB RAM (8+ recommended);
 - Windows 7 and above, x64 processor;
 - .NET framework 4.5 or newer from [Microsoft](https://www.microsoft.com/net/download/thank-you/net471);
-- DirectX 11 and Shader Model 4.0 capable graphics.
+- DirectX 12 capable graphics (feature level 11.0).
 
 # App Usage:
 On first startup, the app will prompt to browse for the GTA:V game folder. If you have the Steam version installed

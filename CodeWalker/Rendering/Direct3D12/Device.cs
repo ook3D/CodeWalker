@@ -118,12 +118,13 @@ namespace CodeWalker.Rendering.Direct3D12
         {
         }
 
-        internal Device(DriverType driverType, DeviceCreationFlags flags, int descriptorRingSize, int descriptorRingMaximum)
+        /// <param name="accepts">Leaves out hardware adapters, eg to get another one than the first.</param>
+        internal Device(DriverType driverType, DeviceCreationFlags flags, int descriptorRingSize, int descriptorRingMaximum, Func<AdapterDescription1, bool>? accepts = null)
         {
             DriverType = driverType;
             IsDebug = PrepareDebugLayer((flags & DeviceCreationFlags.Debug) != 0);
             Factory = DXGI.CreateDXGIFactory2<IDXGIFactory4>(false);
-            adapter = SelectAdapter(Factory, driverType);
+            adapter = SelectAdapter(Factory, driverType, accepts);
             D12.D3D12.D3D12CreateDevice(adapter, Vortice.Direct3D.FeatureLevel.Level_11_0, out D12.ID3D12Device? native).CheckError();
             Native = native!;
             memoryAdapter = adapter.QueryInterfaceOrNull<IDXGIAdapter3>();
@@ -196,7 +197,7 @@ namespace CodeWalker.Rendering.Direct3D12
             }
         }
 
-        private static IDXGIAdapter1 SelectAdapter(IDXGIFactory4 factory, DriverType driverType)
+        private static IDXGIAdapter1 SelectAdapter(IDXGIFactory4 factory, DriverType driverType, Func<AdapterDescription1, bool>? accepts)
         {
             if (driverType == DriverType.Warp)
             {
@@ -209,6 +210,7 @@ namespace CodeWalker.Rendering.Direct3D12
             for (uint i = 0; factory.EnumAdapters1(i, out var candidate).Success; i++)
             {
                 if ((candidate!.Description1.Flags & AdapterFlags.Software) == 0
+                    && (accepts == null || accepts(candidate.Description1))
                     && D12.D3D12.IsSupported(candidate, Vortice.Direct3D.FeatureLevel.Level_11_0))
                 {
                     return candidate;
@@ -357,9 +359,14 @@ namespace CodeWalker.Rendering.Direct3D12
             }
         }
 
-        /// <summary>For native objects that the context replaces while commands still refer to them.</summary>
+        /// <summary>For native objects that the context replaces while commands still refer to them. Disposed in this order.</summary>
         internal void RetireNative(IDisposable item)
         {
+            if (IsDisposed)
+            {
+                item.Dispose();
+                return;
+            }
             retiredNative.Enqueue((CurrentFence, item));
         }
 
