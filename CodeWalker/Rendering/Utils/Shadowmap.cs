@@ -356,7 +356,11 @@ namespace CodeWalker.Rendering
             RTS.Reset(context);
         }
 
-        public void SetFinalRenderResources(DeviceContext context)
+        internal ShaderResourceView DepthView => DepthTextureSRV;
+        internal SamplerState DepthSampler => DepthTextureSS;
+
+        /// <summary>What surfaces need to know to find out whether they are in the shadow.</summary>
+        internal ref readonly ShadowmapVars GetFinalRenderVars()
         {
 
             ShadowVars.Vars.CamScenePos = new Vector4(SceneCamPos, 0.0f); //in shadow scene coords
@@ -395,7 +399,12 @@ namespace CodeWalker.Rendering
             ShadowVars.Vars.TexelSize = 1.0f / txs;
             ShadowVars.Vars.TexelSizeX = ShadowVars.Vars.TexelSize / (float)CascadeCount;
             ShadowVars.Vars.ShadowMaxDistance = maxShadowDistance;
+            return ref ShadowVars.Vars;
+        }
 
+        public void SetFinalRenderResources(DeviceContext context)
+        {
+            GetFinalRenderVars();
             ShadowVars.Update(context);
 
 

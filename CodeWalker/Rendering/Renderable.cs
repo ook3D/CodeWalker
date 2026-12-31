@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Device = CodeWalker.Rendering.Direct3D12.Device;
 using Buffer = CodeWalker.Rendering.Direct3D12.Buffer;
@@ -29,7 +30,7 @@ namespace CodeWalker.Rendering
         public bool CastShadow;
         public bool IsInterior;
         public Vector2? AmbientScale;
-        public bool InGpuScene; //the GPU draws the shadows of the geometries that have OnGpu set
+        internal GpuInstance? GpuInstance; //the GPU draws the geometries that it can, and the shadows of those that have OnGpu set
         public uint InstanceId; //same for all geometries of one submitted renderable, so its entity vars upload once. 0 = none
     }
     public struct RenderableGeometryInst
@@ -789,6 +790,7 @@ namespace CodeWalker.Rendering
             {
                 rgeom.globalAnimUV0 = globalAnimUV0;
                 rgeom.globalAnimUV1 = globalAnimUV1;
+                rgeom.Changed();
             }
             else
             {
@@ -802,6 +804,7 @@ namespace CodeWalker.Rendering
                         {
                             geom.globalAnimUV0 = globalAnimUV0;
                             geom.globalAnimUV1 = globalAnimUV1;
+                            geom.Changed();
                         }
                     }
                 }
@@ -859,6 +862,7 @@ namespace CodeWalker.Rendering
                 if (Owner?.Key is FragDrawable)
                 {
                     rgeom.IsFragment = true;
+                    rgeom.Changed();
                 }
             }
 
@@ -963,6 +967,20 @@ namespace CodeWalker.Rendering
 
         /// <summary>The GPU scene draws the shadow this frame, for instances that are in it.</summary>
         internal bool OnGpu;
+        /// <summary>Of the GPU scene, if it draws anything of this.</summary>
+        internal GpuMesh? GpuMesh;
+
+        private int changes;
+        internal int Changes => Volatile.Read(ref changes);
+
+        /// <summary>
+        /// Has to be called after anything here was written, or the GPU scene keeps drawing what it knows. Only what is in
+        /// the arrays of textures is looked at each frame. GpuChangeTests finds the places that forget it.
+        /// </summary>
+        internal void Changed()
+        {
+            Interlocked.Increment(ref changes);
+        }
 
         public static ShaderParamNames[] GetTextureSamplerList()
         {
@@ -1286,7 +1304,7 @@ namespace CodeWalker.Rendering
                     RenderableTexturesHD = new RenderableTexture[texs.Count]; //these will get populated at render time.
                 }
             }
-
+            Changed();
 
         }
 
@@ -1377,7 +1395,7 @@ namespace CodeWalker.Rendering
             {
                 IndexBuffer = Buffer.Create(device, BindFlags.IndexBuffer, DrawableGeom.IndexBuffer.Indices);
             }
-
+            Changed();
         }
 
         public void Unload()
@@ -1411,7 +1429,7 @@ namespace CodeWalker.Rendering
                 }
                 RenderableTexturesHD = [];
             }
-
+            Changed();
         }
 
         public void Render(DeviceContext context)

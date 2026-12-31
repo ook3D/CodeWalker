@@ -1,10 +1,20 @@
 #include "Common.hlsli"
+#ifdef GPU_SCENE
+#include "GpuDraw.hlsli"
+#endif
 #include "Quaternion.hlsli"
 
 
 cbuffer VSSceneVars : register(b0)
 {
     float4x4 ViewProj;
+#ifdef GPU_SCENE
+    float4 WindVector;
+}
+cbuffer MaterialVars : register(b2)
+{
+    MATERIAL_VERTEX_HEAD
+#else
 }
 cbuffer VSEntityVars : register(b1)
 {
@@ -23,11 +33,18 @@ cbuffer VSModelVars : register(b2)
 }
 cbuffer TreesLodShaderVSGeometryVars : register(b3)
 {
+#endif
     float4 AlphaTest;
     float4 AlphaScale;
     float4 UseTreeNormals;
     float4 treeLod2Normal;
     float4 treeLod2Params;
+#ifdef GPU_SCENE
+    float4 umGlobalParams;
+    float4 WindGlobalParams;
+}
+#define GlobalTimer PassTimer
+#else
 }
 cbuffer VSWindVars : register(b4)
 {
@@ -38,6 +55,7 @@ cbuffer VSWindVars : register(b4)
     float  GlobalTimer;      // accumulated wind timer
     float3 WindPad;
 }
+#endif
 
 
 struct VS_INPUT

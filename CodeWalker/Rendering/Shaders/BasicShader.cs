@@ -192,6 +192,8 @@ namespace CodeWalker.Rendering
 
         Matrix3_s[] defaultBoneMatrices;
         bool defaultBoneMatricesBound = false;
+        bool geometryBonesBound = false;
+        RenderableModel? boneModel; //the bones to go back to after a geometry with its own
         SamplerState? boundTintSampler; //VS sampler 0 and PS resource 8, since SetSceneVars
         ShaderResourceView? boundHairNoise;
 
@@ -525,12 +527,12 @@ namespace CodeWalker.Rendering
             return false;
         }
 
-        public override void SetSceneVars(DeviceContext context, Camera camera, Shadowmap? shadowmap, ShaderGlobalLights lights)
+        internal SamplerState PixelSampler => SceneSampler(AnisotropicFilter ? texsampleranis : texsampler);
+
+        internal void GetSceneVars(Camera camera, Shadowmap? shadowmap, ShaderGlobalLights lights, ref BasicShaderVSSceneVars vsVars, ref BasicShaderPSSceneVars psVars)
         {
             uint rendermode = 0;
             uint rendermodeind = 1;
-
-            SpecularEnable = lights.SpecularEnabled;
 
             switch (RenderMode)
             {
@@ -554,19 +556,26 @@ namespace CodeWalker.Rendering
             }
 
 
-            VSSceneVars.Vars.ViewProj = Matrix.Transpose(camera.ViewProjMatrix);
-            VSSceneVars.Vars.WindVector = WindVector;
+            vsVars.ViewProj = Matrix.Transpose(camera.ViewProjMatrix);
+            vsVars.WindVector = WindVector;
+
+            psVars.GlobalLights = lights.Params;
+            psVars.InteriorAmbientUp = lights.InteriorAmbientUp;
+            psVars.InteriorAmbientDown = lights.InteriorAmbientDown;
+            psVars.HairViewDirection = new Vector4(-camera.ViewDirection, 0);
+            psVars.EnableShadows = (shadowmap != null) ? 1u : 0u;
+            psVars.RenderMode = rendermode;
+            psVars.RenderModeIndex = rendermodeind;
+            psVars.RenderSamplerCoord = (uint)RenderTextureSamplerCoord;
+        }
+
+        public override void SetSceneVars(DeviceContext context, Camera camera, Shadowmap? shadowmap, ShaderGlobalLights lights)
+        {
+            SpecularEnable = lights.SpecularEnabled;
+
+            GetSceneVars(camera, shadowmap, lights, ref VSSceneVars.Vars, ref PSSceneVars.Vars);
             VSSceneVars.Update(context);
             VSSceneVars.SetVSCBuffer(context, 0);
-
-            PSSceneVars.Vars.GlobalLights = lights.Params;
-            PSSceneVars.Vars.InteriorAmbientUp = lights.InteriorAmbientUp;
-            PSSceneVars.Vars.InteriorAmbientDown = lights.InteriorAmbientDown;
-            PSSceneVars.Vars.HairViewDirection = new Vector4(-camera.ViewDirection, 0);
-            PSSceneVars.Vars.EnableShadows = (shadowmap != null) ? 1u : 0u;
-            PSSceneVars.Vars.RenderMode = rendermode;
-            PSSceneVars.Vars.RenderModeIndex = rendermodeind;
-            PSSceneVars.Vars.RenderSamplerCoord = (uint)RenderTextureSamplerCoord;
             PSSceneVars.Update(context);
             PSSceneVars.SetPSCBuffer(context, 0);
 
@@ -579,7 +588,7 @@ namespace CodeWalker.Rendering
             VSEntityVars.SetVSCBuffer(context, 2);
             PSGeomVars.SetPSCBuffer(context, 2);
             VSGeomVars.SetVSCBuffer(context, 4);
-            context.PixelShader.SetSampler(0, SceneSampler(AnisotropicFilter ? texsampleranis : texsampler));
+            context.PixelShader.SetSampler(0, PixelSampler);
             context.PixelShader.SetShaderResource(8, null);
             boundTintSampler = null;
             boundHairNoise = null;
@@ -607,19 +616,15 @@ namespace CodeWalker.Rendering
 
         public override void SetModelVars(DeviceContext context, RenderableModel model)
         {
-            if ((model.Owner?.Skeleton?.BoneTransforms != null) && (model.Owner.Skeleton.BoneTransforms.Length > 0))
-            {
-                SetBoneMatrices(context, model.Owner.Skeleton.BoneTransforms);
-                defaultBoneMatricesBound = false;
-            }
-            else if (!defaultBoneMatricesBound)
-            {
-                SetBoneMatrices(context, defaultBoneMatrices);
-                defaultBoneMatricesBound = true;
-            }
+            boneModel = model;
+            SetModelBones(context, model);
             if (model.Owner?.Cloth?.Vertices != null)
             {
                 SetClothVertices(context, model.Owner.Cloth.Vertices);
+            }
+            else
+            {
+                context.VertexShader.SetConstantBuffer(8, null); //not the last model's cloth
             }
 
             if (!model.UseTransform) return;
@@ -629,6 +634,51 @@ namespace CodeWalker.Rendering
         }
 
         public override void SetGeomVars(DeviceContext context, RenderableGeometry geom)
+        {
+            GeometryTextures textures = default;
+            var paletteHeight = GetGeomVars(geom, DecalMode, VSEntityVars.Vars.IsInstanced > 0, ref PSGeomVars.Vars, ref VSGeomVars.Vars, ref textures);
+            if (paletteHeight > 0)
+            {
+                //this is slightly dodgy but VSEntityVars should have the correct value in it...
+                var row = (VSEntityVars.Vars.TintPaletteIndex + 0.5f) / paletteHeight;
+                PSGeomVars.Vars.TintPaletteParams.X = row;
+                VSGeomVars.Vars.TintYVal = row;
+            }
+            PSGeomVars.Update(context);
+            VSGeomVars.Update(context);
+
+            var hairNoiseView = textures[8];
+            if (hairNoiseView != boundHairNoise)
+            {
+                context.PixelShader.SetShaderResource(8, hairNoiseView);
+                boundHairNoise = hairNoiseView;
+            }
+            var tintSampler = geom.IsFragment ? texsamplertntyft : texsamplertnt;
+            if (tintSampler != boundTintSampler)
+            {
+                context.VertexShader.SetSampler(0, tintSampler);
+                boundTintSampler = tintSampler;
+            }
+            textures.Bind(context, 0, 8);
+
+            if (geom.BoneTransforms is { Length: > 0 })
+            {
+                SetBoneMatrices(context, geom.BoneTransforms);
+                defaultBoneMatricesBound = false;
+                geometryBonesBound = true;
+            }
+            else if (geometryBonesBound) //by the geometry before this one
+            {
+                SetModelBones(context, boneModel);
+            }
+        }
+
+        /// <summary>
+        /// Everything about a geometry that isn't the entity's: InteriorFlags is left alone, and the tint palette's row is
+        /// the entity's index + 0.5, divided by the height that is returned (0 without a palette).
+        /// </summary>
+        internal float GetGeomVars(RenderableGeometry geom, bool decal, bool instanced,
+            ref BasicShaderPSGeomVars psVars, ref BasicShaderVSGeomVars vsVars, ref GeometryTextures textures)
         {
             RenderableTexture? texture = null;
             RenderableTexture? texture2 = null;
@@ -640,7 +690,7 @@ namespace CodeWalker.Rendering
             RenderableTexture? hairNoise = null;
             bool isdistmap = false;
 
-            float tntpalind = 0.0f;
+            float paletteHeight = 0.0f;
             if ((geom.RenderableTextures != null) && (geom.RenderableTextures.Length > 0))
             {
                 if (RenderMode == WorldRenderMode.Default)
@@ -683,8 +733,7 @@ namespace CodeWalker.Rendering
                                 tintpal = itex;
                                 if (tintpal?.Key != null)
                                 {
-                                    //this is slightly dodgy but VSEntityVars should have the correct value in it...
-                                    tntpalind = (VSEntityVars.Vars.TintPaletteIndex + 0.5f) / tintpal.Key.Height;
+                                    paletteHeight = tintpal.Key.Height;
                                 }
                                 break;
                             case ShaderParamNames.distanceMapSampler:
@@ -744,7 +793,7 @@ namespace CodeWalker.Rendering
             if (usetint) tintflag = 1;
 
             Vector4 textureAlphaMask = Vector4.Zero;
-            uint decalflag = DecalMode ? 1u : 0u;
+            uint decalflag = decal ? 1u : 0u;
             uint windflag = geom.EnableWind ? 1u : 0u;
             uint emflag = geom.IsEmissive ? 1u : 0u;
             uint pstintflag = tintflag;
@@ -789,7 +838,7 @@ namespace CodeWalker.Rendering
                     break;
             }
 
-            if (VSEntityVars.Vars.IsInstanced>0)
+            if (instanced)
             {
                 pstintflag = 1;
                 switch (shaderFile.Hash)
@@ -806,50 +855,49 @@ namespace CodeWalker.Rendering
             }
 
 
-            PSGeomVars.Vars.EnableTexture = (usediff ? 1u : 0u) + (usediff2 ? 2u : 0u);
-            PSGeomVars.Vars.EnableTint = pstintflag;
-            PSGeomVars.Vars.TintPaletteParams = new Vector4(tntpalind, weaponMaterial ? 1 : 0, geom.specular2Factor, 0);
-            PSGeomVars.Vars.WeaponSpecularColour = SpecularEnable ? geom.WeaponSpecularColour : Vector4.Zero;
-            PSGeomVars.Vars.EnableNormalMap = usebump ? 1u : 0u;
-            PSGeomVars.Vars.EnableSpecMap = usespec ? 1u : 0u;
-            PSGeomVars.Vars.EnableDetailMap = usedetl ? 1u : 0u;
-            PSGeomVars.Vars.IsDecal = decalflag;
-            PSGeomVars.Vars.IsEmissive = emflag;
-            PSGeomVars.Vars.IsDistMap = isdistmap ? 1u : 0u;
-            PSGeomVars.Vars.bumpiness = geom.bumpiness;
-            PSGeomVars.Vars.AlphaScale = isdistmap ? 1.0f : AlphaScale;
-            PSGeomVars.Vars.HairFlags = new Vector4(PedMaterial.UsesAnisotropicHair(shaderFile.Hash) ? 1 : 0,
+            psVars.EnableTexture = (usediff ? 1u : 0u) + (usediff2 ? 2u : 0u);
+            psVars.EnableTint = pstintflag;
+            psVars.TintPaletteParams = new Vector4(0, weaponMaterial ? 1 : 0, geom.specular2Factor, 0);
+            psVars.WeaponSpecularColour = SpecularEnable ? geom.WeaponSpecularColour : Vector4.Zero;
+            psVars.EnableNormalMap = usebump ? 1u : 0u;
+            psVars.EnableSpecMap = usespec ? 1u : 0u;
+            psVars.EnableDetailMap = usedetl ? 1u : 0u;
+            psVars.IsDecal = decalflag;
+            psVars.IsEmissive = emflag;
+            psVars.IsDistMap = isdistmap ? 1u : 0u;
+            psVars.bumpiness = geom.bumpiness;
+            psVars.AlphaScale = isdistmap ? 1.0f : AlphaScale;
+            psVars.HairFlags = new Vector4(PedMaterial.UsesAnisotropicHair(shaderFile.Hash) ? 1 : 0,
                 hairNoise?.ShaderResourceView != null ? 1 : 0, geom.HairAlphaBias, geom.isHair && geom.HairOrder == 1 ? 1 : 0);
-            PSGeomVars.Vars.HairSpecular = geom.HairSpecular;
-            PSGeomVars.Vars.HairColour = geom.HairColour;
-            PSGeomVars.Vars.HairNoiseUV = geom.HairNoiseUV;
-            var hairNoiseView = hairNoise?.ShaderResourceView;
-            if (hairNoiseView != boundHairNoise)
-            {
-                context.PixelShader.SetShaderResource(8, hairNoiseView);
-                boundHairNoise = hairNoiseView;
-            }
-            PSGeomVars.Vars.HardAlphaBlend = geom.HardAlphaBlend;
-            PSGeomVars.Vars.AlphaMode = MaterialAlpha.Mode(shaderFile.Hash, (geom.DrawableGeom?.Shader?.RenderBucket ?? 0));
+            psVars.HairSpecular = geom.HairSpecular;
+            psVars.HairColour = geom.HairColour;
+            psVars.HairNoiseUV = geom.HairNoiseUV;
+            psVars.HardAlphaBlend = geom.HardAlphaBlend;
+            psVars.AlphaMode = MaterialAlpha.Mode(shaderFile.Hash, (geom.DrawableGeom?.Shader?.RenderBucket ?? 0));
             // grass_batch has coverage alpha; COLOR0.a is a tint weight, not opacity.
-            if (VSEntityVars.Vars.IsInstanced != 0 && shaderFile.Hash == 916743331)
-                PSGeomVars.Vars.AlphaMode = 5;
-            if (PSGeomVars.Vars.AlphaMode is 3 or 5) PSGeomVars.Vars.IsDecal = 0;
-            PSGeomVars.Vars.detailSettings = geom.detailSettings;
-            PSGeomVars.Vars.specMapIntMask = geom.specMapIntMask;
-            PSGeomVars.Vars.specularIntensityMult = SpecularEnable ? geom.specularIntensityMult : 0.0f;
-            PSGeomVars.Vars.specularFalloffMult = geom.specularFalloffMult;
-            PSGeomVars.Vars.specularFresnel = geom.specularFresnel;
-            PSGeomVars.Vars.wetnessMultiplier = geom.wetnessMultiplier;
-            PSGeomVars.Vars.SpecOnly = geom.SpecOnly ? 1u : 0u;
-            PSGeomVars.Vars.TextureAlphaMask = textureAlphaMask;
+            if (instanced && shaderFile.Hash == 916743331)
+            {
+                psVars.AlphaMode = 5;
+            }
+            if (psVars.AlphaMode is 3 or 5)
+            {
+                psVars.IsDecal = 0;
+            }
+            psVars.detailSettings = geom.detailSettings;
+            psVars.specMapIntMask = geom.specMapIntMask;
+            psVars.specularIntensityMult = SpecularEnable ? geom.specularIntensityMult : 0.0f;
+            psVars.specularFalloffMult = geom.specularFalloffMult;
+            psVars.specularFresnel = geom.specularFresnel;
+            psVars.wetnessMultiplier = geom.wetnessMultiplier;
+            psVars.SpecOnly = geom.SpecOnly ? 1u : 0u;
+            psVars.TextureAlphaMask = textureAlphaMask;
             // Disable POM for wind-displaced geometry - wind moves vertices without
             // updating the tangent frame, causing POM to displace in the wrong direction
             if (windflag != 0)
             {
                 useheight = false;
             }
-            PSGeomVars.Vars.EnableHeightMap = useheight ? 1u : 0u;
+            psVars.EnableHeightMap = useheight ? 1u : 0u;
 
             // DPM shaders store heightScale/heightBias calibrated for tessellation vertex
             // displacement (default 0.4 / -0.5, range -10 to 10). POM needs much smaller
@@ -862,66 +910,47 @@ namespace CodeWalker.Rendering
                 hs = Math.Abs(hs) * 0.075f; // DPM(0.4) -> POM(0.03)
                 hb = hs * 0.5f;             // POM convention: bias = scale/2
             }
-            PSGeomVars.Vars.heightScale = hs;
-            PSGeomVars.Vars.heightBias = hb;
-            PSGeomVars.Vars.UsePedSpecular = geom.UsePedSpecular ? 1u : 0u;
-            PSGeomVars.Update(context);
+            psVars.heightScale = hs;
+            psVars.heightBias = hb;
+            psVars.UsePedSpecular = geom.UsePedSpecular ? 1u : 0u;
 
-            VSGeomVars.Vars.EnableTint = tintflag;
-            VSGeomVars.Vars.TintYVal = tntpalind;
-            VSGeomVars.Vars.IsDecal = DecalMode ? 1u : 0u;
-            VSGeomVars.Vars.EnableWind = windflag;
-            VSGeomVars.Vars.WindOverrideParams = geom.WindOverrideParams;
-            VSGeomVars.Vars.globalAnimUV0 = geom.globalAnimUV0;
-            VSGeomVars.Vars.globalAnimUV1 = geom.globalAnimUV1;
-            VSGeomVars.Update(context);
+            vsVars.EnableTint = tintflag;
+            vsVars.TintYVal = 0.0f;
+            vsVars.IsDecal = decal ? 1u : 0u;
+            vsVars.EnableWind = windflag;
+            vsVars.WindOverrideParams = geom.WindOverrideParams;
+            vsVars.globalAnimUV0 = geom.globalAnimUV0;
+            vsVars.globalAnimUV1 = geom.globalAnimUV1;
 
-            var tintSampler = geom.IsFragment ? texsamplertntyft : texsamplertnt;
-            if (tintSampler != boundTintSampler)
-            {
-                context.VertexShader.SetSampler(0, tintSampler);
-                boundTintSampler = tintSampler;
-            }
-            if (usediff && texture != null)
-            {
-                texture.SetPSResource(context, 0);
-            }
-            if (usebump && bumptex != null)
-            {
-                bumptex.SetPSResource(context, 2);
-            }
-            if (usespec && spectex != null)
-            {
-                spectex.SetPSResource(context, 3);
-            }
-            if (usedetl && detltex != null)
-            {
-                detltex.SetPSResource(context, 4);
-            }
-            if (usediff2 && texture2 != null)
-            {
-                texture2.SetPSResource(context, 5);
-            }
-            if (usetint && tintpal != null)
-            {
-                tintpal.SetVSResource(context, 0);
-            }
-            if (pstintflag == 2 && tintpal != null)
-            {
-                tintpal.SetPSResource(context, 6);
-            }
-            if (useheight && heighttex != null)
-            {
-                heighttex.SetPSResource(context, 7);
-            }
+            textures[0] = usediff ? texture!.ShaderResourceView : null;
+            textures[2] = usebump ? bumptex!.ShaderResourceView : null;
+            textures[3] = usespec ? spectex!.ShaderResourceView : null;
+            textures[4] = usedetl ? detltex!.ShaderResourceView : null;
+            textures[5] = usediff2 ? texture2!.ShaderResourceView : null;
+            textures[6] = pstintflag == 2 ? tintpal!.ShaderResourceView : null;
+            textures[7] = useheight ? heighttex!.ShaderResourceView : null;
+            textures[8] = hairNoise?.ShaderResourceView;
+            textures[GeometryTextures.TintPalette] = usetint ? tintpal!.ShaderResourceView : null;
+            return paletteHeight;
+        }
 
-
-            if (geom.BoneTransforms is { Length: > 0 })
+        private void SetModelBones(DeviceContext context, RenderableModel? model)
+        {
+            geometryBonesBound = false;
+            if (model?.Owner?.Skeleton?.BoneTransforms is { Length: > 0 } bones)
             {
-                SetBoneMatrices(context, geom.BoneTransforms);
+                SetBoneMatrices(context, bones);
                 defaultBoneMatricesBound = false;
             }
-
+            else if (!defaultBoneMatricesBound)
+            {
+                SetBoneMatrices(context, defaultBoneMatrices);
+                defaultBoneMatricesBound = true;
+            }
+            else
+            {
+                BoneMatrices.SetVSCBuffer(context, 7); //another shader may have bound its own
+            }
         }
 
         public void SetBoneMatrices(DeviceContext context, Matrix3_s[] matrices)
@@ -952,6 +981,7 @@ namespace CodeWalker.Rendering
             VSEntityVars.Vars.HasTransforms = 0;
             VSEntityVars.Vars.TintPaletteIndex = 0;
             VSEntityVars.Vars.IsInstanced = 1;
+            PSGeomVars.Vars.InteriorFlags = Vector4.Zero; //not the last entity's
             VSEntityVars.Update(context);
             VSEntityVars.SetVSCBuffer(context, 2);
 

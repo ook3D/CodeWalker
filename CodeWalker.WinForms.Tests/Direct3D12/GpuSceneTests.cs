@@ -2,6 +2,7 @@ using System.Reflection;
 using CodeWalker.GameFiles;
 using CodeWalker.Rendering;
 using CodeWalker.Rendering.Direct3D12;
+using CodeWalker.World;
 using SharpDX;
 using Xunit;
 using Xunit.Abstractions;
@@ -281,11 +282,12 @@ public sealed class GpuSceneTests(ITestOutputHelper output)
         changing.RenderableTexturesHD[0] = textures[3];
         Check(2);
         changing.HardAlphaBlend = 0.8f;
+        changing.Changed();
         Check(2);
         changing.DrawableGeom!.Shader!.DrawBucket = 0; // opaque
         Check(2);
         (changing.DrawableGeom.Shader.FileName, changing.DrawableGeom.Shader.DrawBucket) = (TestModels.Decal, 2);
-        Check(1);
+        Check(2); // the world view still needs its texture
         Assert.False(changing.OnGpu);
         (changing.DrawableGeom.Shader.FileName, changing.DrawableGeom.Shader.DrawBucket) = (TestModels.Cutout, 0);
         Check(2);
@@ -420,7 +422,8 @@ public sealed class GpuSceneTests(ITestOutputHelper output)
     public void AMeshAndItsMaterialShareARow()
     {
         using var test = new TestDevice(TestAdapter.Warp);
-        using var scene = new GpuScene(test.Device, 16);
+        using var rig = new ShadowRig(test, true, 16);
+        var scene = rig.Scene!;
         Assert.Same(scene.Meshes.Slots, scene.Materials.Slots);
         scene.Meshes.Remove(scene.Meshes.Add(default), default);
         // The GPU may finish at any time, also between the two halves of a new row.
@@ -645,6 +648,7 @@ public sealed class GpuSceneTests(ITestOutputHelper output)
             rig.Draw(world);
             var mesh = models[0].GpuModel!.Meshes.First(found => found != null)!;
             mesh.Row.Capacity = 0;
+            mesh.Geometry.Changed();
             rig.Draw(world);
             test.Finish();
             Compare(rig, old, world);
@@ -716,7 +720,8 @@ public sealed class GpuSceneTests(ITestOutputHelper output)
         Assert.True(Call<bool>(viewer, "RenderRenderable", model, null, entity));
         Assert.Null(model.GpuModel);
 
-        List<bool> Draw()
+        // for each batch, how many geometries the GPU draws, and then those of the CPU, with whether the GPU knows the entity
+        List<object> Draw()
         {
             world.shaders.BeginGpuScene();
             foreach (var bucket in world.shaders.RenderBuckets)
@@ -727,25 +732,76 @@ public sealed class GpuSceneTests(ITestOutputHelper output)
             {
                 Assert.True(Call<bool>(world, "RenderRenderable", renderable, null, placed));
             }
-            return [.. world.shaders.RenderBuckets.SelectMany(bucket => bucket.Batches.Values).SelectMany(batch => batch.Geometries).Select(geometry => geometry.Inst.InGpuScene)];
+            return [.. world.shaders.RenderBuckets.SelectMany(bucket => bucket.Batches.Values).SelectMany(batch => batch.Geometries.Select(geometry => (object)(geometry.Inst.GpuInstance != null)).Prepend(batch.Draws.Count))];
         }
-        Assert.Equal([true, true, false, false, false], Draw());
+        Assert.Equal([2, false, false, false], Draw());
         Assert.Equal((1, 2), (world.shaders.GpuScene!.ModelCount, world.shaders.GpuScene.InstanceCount));
 
         // a failure counts for the window, also when its shaders are made again
         test.Device.BindingTier = D12.ResourceBindingTier.Tier1;
         world.shaders.DisposeGpuScene();
-        Assert.All(Draw(), Assert.False);
+        Assert.Equal([0, false, false, false, false, false], Draw());
         Assert.Contains("tier 1", Assert.Single(failures));
         test.Device.BindingTier = D12.ResourceBindingTier.Tier3;
         world.shaders.Dispose();
         Call<object>(world, "CreateShaders", test.Device);
         world.shaders.shadows = true;
-        Assert.All(Draw(), Assert.False);
+        Assert.Equal([0, false, false, false, false, false], Draw());
         Assert.Single(failures);
         world.shaders.Dispose();
         viewer.shaders.Dispose();
         Free([model, chosen], []);
+    }
+
+    /// <summary>The GPU may only repeat the test of the CPU for what the CPU has tested, and with the same box.</summary>
+    [Fact]
+    public void OnlyWhatTheCpuFoundInViewIsTestedAgain()
+    {
+        using var test = new TestDevice(TestAdapter.Warp);
+        var renderer = new Renderer(null!, new GameFileCache(1024 * 1024, 10, "", false, "", false, ""));
+        renderer.UseGpuScene(_ => { });
+        typeof(Renderer).GetMethod("CreateShaders", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(renderer, [test.Device]);
+        var camera = renderer.camera;
+        camera.OnWindowResize(1280, 720);
+        camera.SetAuthoredPose(Vector3.Zero, Quaternion.RotationAxis(Vector3.UnitX, -MathUtil.PiOverTwo));
+        camera.Update(1 / 60f);
+        var model = TestModels.Create(test.Device, TestModels.Box(test.Device));
+        YmapEntityDef Create(float y) => new()
+        {
+            Archetype = new Archetype(),
+            LodManagerRenderable = model,
+            Position = new Vector3(0, y, 0),
+            Scale = Vector3.One,
+            Orientation = Quaternion.Identity,
+            BBCenter = new Vector3(0, y, 0),
+            BBExtent = Vector3.One,
+            BBMin = new Vector3(-9999),
+            BBMax = new Vector3(9999),
+            LodDist = 1e6f,
+        };
+        var (inside, behind, thrown) = (Create(20), Create(-20), Create(0));
+        thrown.BBCenter = new Vector3(0, -500, 0); // nobody keeps this up to date
+        var interior = Create(10);
+        interior.LodManagerRenderable = null;
+        interior.IsMlo = true;
+        interior.MloInstance = (MloInstanceData)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(MloInstanceData));
+        interior.MloInstance.Entities = [inside, behind];
+        var ymap = new YmapFile { AllEntities = [interior], RootEntities = [interior], HasChanged = true };
+        var bullet = new Entity { EntityDef = thrown };
+
+        uint?[] Draw()
+        {
+            (inside.LodManagerRenderable, behind.LodManagerRenderable, thrown.LodManagerRenderable) = (model, model, model);
+            renderer.shaders.BeginGpuScene();
+            renderer.RenderWorld(new Dictionary<MetaHash, YmapFile> { [1] = ymap }, [bullet]);
+            var instances = model.GpuModel?.Instances;
+            return [.. new[] { inside, behind, thrown }.Select(entity => instances != null && instances.TryGetValue(entity, out var found) ? found.Draw.Boxes : (uint?)null)];
+        }
+        Assert.Equal([2u, null, 0u], Draw()); // the renderer looks for lights before it hands the entity on
+        renderer.MapViewEnabled = camera.IsMapView = true; // shows interiors as a whole
+        Assert.Equal([0u, 0u, 0u], Draw());
+        renderer.shaders.Dispose();
+        model.Unload();
     }
 
     [Fact]
@@ -757,13 +813,13 @@ public sealed class GpuSceneTests(ITestOutputHelper output)
         var model = TestModels.Create(test.Device, TestModels.Box(test.Device));
         var world = new List<Placed> { new(model, Vector3.Zero) };
         Compare(rig, old, world);
+        var scene = rig.Scene;
         rig.Shaders.shadows = false;
         rig.Shaders.BeginGpuScene();
-        Assert.Null(rig.Scene);
-        Assert.Null(model.GpuModel);
+        Assert.NotNull(rig.Scene); // it draws more than shadows
         rig.Shaders.shadows = true;
         Compare(rig, old, world);
-        Assert.NotNull(rig.Scene);
+        Assert.Same(scene, rig.Scene);
         Assert.Empty(rig.Failures);
         model.Unload();
     }

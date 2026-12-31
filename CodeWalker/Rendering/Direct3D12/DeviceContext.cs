@@ -674,6 +674,31 @@ namespace CodeWalker.Rendering.Direct3D12
                 RecheckConstantSizes(PixelShader, pixelShader);
             }
 
+            var topology = InputAssembler.Topology;
+            var strip = topology is PrimitiveTopology.LineStrip or PrimitiveTopology.TriangleStrip
+                ? InputAssembler.Indices == null ? 0 : InputAssembler.IndexFormat == Format.R32_UInt ? 2 : 1 : 0;
+            var key = GetPipelineKey(vertexShader.Id, pixelShader?.Id ?? 0, InputAssembler.Layout, GetTopologyType(topology), strip);
+            if (pipelineSet && key == currentKey)
+            {
+                return;
+            }
+            if (!pipelines.TryGetValue(key, out var pipeline))
+            {
+                pipeline = CreatePipeline(vertexShader, pixelShader, GetTopologyType(topology), strip);
+                pipelines.Add(key, pipeline);
+            }
+            currentKey = key;
+            currentPipeline = pipeline;
+            pipelineSet = true;
+            if (pipeline != null)
+            {
+                commands.SetPipelineState(pipeline);
+            }
+        }
+
+        /// <summary>With the targets and states that are bound.</summary>
+        private PipelineKey GetPipelineKey(int vertexShader, int pixelShader, InputLayoutCore? layout, D12.PrimitiveTopologyType topology, int strip)
+        {
             ulong formats = 0;
             for (var i = 0; i < OutputMerger.TargetCount; i++)
             {
@@ -684,31 +709,12 @@ namespace CodeWalker.Rendering.Direct3D12
             }
             var depth = OutputMerger.Depth;
             var samples = GetSamples();
-            var topology = InputAssembler.Topology;
-            var strip = topology is PrimitiveTopology.LineStrip or PrimitiveTopology.TriangleStrip
-                ? InputAssembler.Indices == null ? 0 : InputAssembler.IndexFormat == Format.R32_UInt ? 2 : 1 : 0;
-            var key = new PipelineKey(
-                (ulong)vertexShader.Id | (ulong)(pixelShader?.Id ?? 0) << 16 | (ulong)(InputAssembler.Layout?.Id ?? 0) << 32 | (ulong)(OutputMerger.Blend?.Id ?? 0) << 48,
+            return new PipelineKey(
+                (ulong)vertexShader | (ulong)pixelShader << 16 | (ulong)(layout?.Id ?? 0) << 32 | (ulong)(OutputMerger.Blend?.Id ?? 0) << 48,
                 (ulong)(Rasterizer.Current?.Id ?? 0) | (ulong)(OutputMerger.DepthStencil?.Id ?? 0) << 16 | (ulong)(depth?.Description.Format ?? 0) << 32
                     | (ulong)(depth?.Description.Flags ?? 0) << 40 | (ulong)samples.Count << 42 | (ulong)samples.Quality << 48
-                    | (ulong)GetTopologyType(topology) << 56 | (ulong)strip << 60,
+                    | (ulong)topology << 56 | (ulong)strip << 60,
                 formats, OutputMerger.SampleMask);
-            if (pipelineSet && key == currentKey)
-            {
-                return;
-            }
-            if (!pipelines.TryGetValue(key, out var pipeline))
-            {
-                pipeline = CreatePipeline(vertexShader, pixelShader, samples, GetTopologyType(topology), strip);
-                pipelines.Add(key, pipeline);
-            }
-            currentKey = key;
-            currentPipeline = pipeline;
-            pipelineSet = true;
-            if (pipeline != null)
-            {
-                commands.SetPipelineState(pipeline);
-            }
         }
 
         private static D12.PrimitiveTopologyType GetTopologyType(PrimitiveTopology topology)
@@ -734,8 +740,20 @@ namespace CodeWalker.Rendering.Direct3D12
             }
         }
 
-        private D12.ID3D12PipelineState? CreatePipeline(ShaderCore vertexShader, ShaderCore? pixelShader, SampleDescription samples, D12.PrimitiveTopologyType topology, int strip)
+        private D12.ID3D12PipelineState? CreatePipeline(ShaderCore vertexShader, ShaderCore? pixelShader, D12.PrimitiveTopologyType topology, int strip)
         {
+            var description = DescribePipeline(Device.GraphicsRoot, vertexShader.Bytecode, pixelShader?.Bytecode, pixelShader?.Outputs ?? 0, InputAssembler.Layout, topology, strip, out var state);
+            var name = PipelineCache.GetName([vertexShader.Key, pixelShader?.Key ?? "", .. state]);
+            return CreatePipeline(name, $"vertex shader {vertexShader.Key[..12]}, pixel shader {pixelShader?.Key[..12] ?? "none"}, {topology}, targets {string.Join(" ", description.RenderTargetFormats)}, depth {description.DepthStencilFormat}, {description.SampleDescription.Count} samples",
+                library => library.LoadGraphicsPipeline(name, description), () => native.CreateGraphicsPipelineState(description));
+        }
+
+        /// <summary>With the targets and states that are bound.</summary>
+        /// <param name="state">All of it but the shaders, for the name.</param>
+        private D12.GraphicsPipelineStateDescription DescribePipeline(D12.ID3D12RootSignature root, byte[] vertexShader, byte[]? pixelShader, uint outputs, InputLayoutCore? layout,
+            D12.PrimitiveTopologyType topology, int strip, out string[] state)
+        {
+            var samples = GetSamples();
             var blend = OutputMerger.Blend ?? BlendCore.Get(Device, BlendStateDescription.Default());
             var rasterizer = Rasterizer.Current ?? RasterizerCore.Get(Device, RasterizerStateDescription.Default());
             var depthStencil = OutputMerger.DepthStencil ?? DepthStencilCore.Get(Device, DepthStencilStateDescription.Default());
@@ -752,14 +770,14 @@ namespace CodeWalker.Rendering.Direct3D12
             var depth = OutputMerger.Depth;
             var description = new D12.GraphicsPipelineStateDescription
             {
-                RootSignature = Device.GraphicsRoot,
-                VertexShader = vertexShader.Bytecode,
-                PixelShader = pixelShader?.Bytecode ?? ReadOnlyMemory<byte>.Empty,
-                BlendState = blend.ToNative(bound & (pixelShader?.Outputs ?? 0)),
+                RootSignature = root,
+                VertexShader = vertexShader,
+                PixelShader = pixelShader ?? ReadOnlyMemory<byte>.Empty,
+                BlendState = blend.ToNative(bound & outputs),
                 SampleMask = OutputMerger.SampleMask,
                 RasterizerState = rasterizer.ToNative(),
                 DepthStencilState = depthStencil.ToNative(depth),
-                InputLayout = new D12.InputLayoutDescription(InputAssembler.Layout?.Elements ?? []),
+                InputLayout = new D12.InputLayoutDescription(layout?.Elements ?? []),
                 IndexBufferStripCutValue = (D12.IndexBufferStripCutValue)strip,
                 PrimitiveTopologyType = topology,
                 RenderTargetFormats = formats,
@@ -772,9 +790,8 @@ namespace CodeWalker.Rendering.Direct3D12
             {
                 target0.Add((int)format);
             }
-            var name = PipelineCache.GetName(vertexShader.Key, pixelShader?.Key ?? "", InputAssembler.Layout?.Key ?? "", blend.Key, rasterizer.Key, depthStencil.Key, target0.ToString());
-            return CreatePipeline(name, $"vertex shader {vertexShader.Key[..12]}, pixel shader {pixelShader?.Key[..12] ?? "none"}, {topology}, targets {string.Join(" ", formats)}, depth {description.DepthStencilFormat}, {samples.Count} samples",
-                library => library.LoadGraphicsPipeline(name, description), () => native.CreateGraphicsPipelineState(description));
+            state = [layout?.Key ?? "", blend.Key, rasterizer.Key, depthStencil.Key, target0.ToString()];
+            return description;
         }
 
         private D12.ID3D12PipelineState? CreatePipeline(string name, string what, Func<D12.ID3D12PipelineLibrary, D12.ID3D12PipelineState> load, Func<D12.ID3D12PipelineState> compile)
@@ -937,6 +954,61 @@ namespace CodeWalker.Rendering.Direct3D12
             RequireDepth(depth, (TextureCore)depth.Resource);
             States.Flush();
             commands.OMSetRenderTargets(0, ReadOnlySpan<D12.CpuDescriptorHandle>.Empty, false, depth.Handle);
+        }
+
+        /// <summary>Sets the bound targets and the viewport.</summary>
+        internal void SetAllTargets()
+        {
+            for (var i = 0; i < OutputMerger.TargetCount; i++)
+            {
+                if (OutputMerger.Targets[i] is { } target)
+                {
+                    States.Require((TextureCore)target.Resource, target.Range, D12.ResourceStates.RenderTarget);
+                }
+            }
+            if (OutputMerger.Depth is { } depth)
+            {
+                RequireDepth(depth, (TextureCore)depth.Resource);
+            }
+            States.Flush();
+            SetTargets();
+            ref readonly var viewport = ref Rasterizer.Viewport;
+            commands.RSSetViewport(viewport.X, viewport.Y, viewport.Width, viewport.Height, viewport.MinDepth, viewport.MaxDepth);
+        }
+
+        /// <summary>The barrier goes into the command list with the next <see cref="StateTracker.Flush"/>.</summary>
+        internal void RequireShaderRead(ShaderResourceView view)
+        {
+            var core = view.ViewCore;
+            States.Require((TextureCore)core.Resource, core.Range, StateTracker.ShaderRead);
+        }
+
+        /// <summary>Has to be asked for before anything is bound, because it may replace the heap.</summary>
+        internal D12.GpuDescriptorHandle GetSamplerTable(SamplerState? first, SamplerState? second)
+        {
+            var table = samplerTables.Get([first?.Core, second?.Core, null, null], out var replaced);
+            if (replaced)
+            {
+                HeapsReplaced();
+            }
+            return table;
+        }
+
+        private readonly Dictionary<(IndirectShader, IndirectShader, PipelineKey), D12.ID3D12PipelineState> materialPipelines = [];
+
+        /// <summary>For triangles in the material layout of <see cref="IndirectCommands"/>, with the targets and states that are bound.</summary>
+        /// <exception cref="SharpGen.Runtime.SharpGenException">The driver refused the pipeline.</exception>
+        internal D12.ID3D12PipelineState GetMaterialPipeline(IndirectShader vertexShader, IndirectShader pixelShader, InputLayoutCore layout)
+        {
+            var key = (vertexShader, pixelShader, GetPipelineKey(0, 0, layout, D12.PrimitiveTopologyType.Triangle, 0));
+            if (!materialPipelines.TryGetValue(key, out var pipeline))
+            {
+                var description = DescribePipeline(Device.Indirect.MaterialRoot, vertexShader.Bytecode, pixelShader.Bytecode, pixelShader.Outputs, layout, D12.PrimitiveTopologyType.Triangle, 0, out var state);
+                var name = PipelineCache.GetName([IndirectCommands.MaterialLayout, vertexShader.Key, pixelShader.Key, .. state]);
+                pipeline = Device.Indirect.Get(name, library => library.LoadGraphicsPipeline(name, description), () => native.CreateGraphicsPipelineState(description));
+                materialPipelines.Add(key, pipeline);
+            }
+            return pipeline;
         }
 
         /// <summary>Memory for data that only the commands being recorded read.</summary>

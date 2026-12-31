@@ -145,6 +145,8 @@ namespace CodeWalker.Rendering
             return false;
         }
 
+        internal SamplerState PixelSampler => SceneSampler(texsampler!);
+
         public override void SetSceneVars(DeviceContext context, Camera camera, Shadowmap? shadowmap, ShaderGlobalLights lights)
         {
             VSSceneVars.Vars.ViewProj = Matrix.Transpose(camera.ViewProjMatrix);
@@ -184,6 +186,32 @@ namespace CodeWalker.Rendering
 
         public override void SetGeomVars(DeviceContext context, RenderableGeometry geom)
         {
+            GeometryTextures textures = default;
+            GetGeomVars(geom, ref PSEntityVars.Vars, ref VSGeomVars.Vars, ref VSWindVars.Vars, ref textures);
+
+            VSGeomVars.Update(context);
+            VSGeomVars.SetVSCBuffer(context, 3);
+
+            // Update wind vars with per-geometry umGlobalParams
+            VSWindVars.Vars.WindVector = WindVector;
+            VSWindVars.Vars.GlobalTimer = WindTimer;
+            VSWindVars.Update(context);
+            VSWindVars.SetVSCBuffer(context, 4);
+
+            PSEntityVars.Update(context);
+            PSEntityVars.SetPSCBuffer(context, 1);
+
+            if (textures[0] != null)
+            {
+                context.PixelShader.SetSampler(0, PixelSampler);
+            }
+            textures.Bind(context);
+        }
+
+        /// <summary>Everything about a geometry. The rest of the wind is the frame's.</summary>
+        internal static void GetGeomVars(RenderableGeometry geom, ref TreesLodShaderPSEntityVars psVars, ref TreesLodShaderVSGeometryVars vsVars,
+            ref TreesLodShaderVSWindVars windVars, ref GeometryTextures textures)
+        {
             RenderableTexture? texture = null; // ((geom.Textures != null) && (geom.Textures.Length > 0)) ? geom.Textures[0] : null;
 
             //trees_lod2
@@ -207,8 +235,15 @@ namespace CodeWalker.Rendering
 
                 // Start with values parsed from material during Renderable init
                 // (these are properly populated from the material's umGlobalParams/WindGlobalParams)
-                VSWindVars.Vars.umGlobalParams = geom.UmGlobalParams;
-                VSWindVars.Vars.WindGlobalParams = geom.WindGlobalParams;
+                windVars.umGlobalParams = geom.UmGlobalParams;
+                windVars.WindGlobalParams = geom.WindGlobalParams;
+
+                //not every material has all of these, and the last one's values are still here
+                vsVars.AlphaTest = Vector4.Zero;
+                vsVars.AlphaScale = Vector4.Zero;
+                vsVars.UseTreeNormals = Vector4.Zero;
+                vsVars.treeLod2Normal = Vector4.Zero;
+                vsVars.treeLod2Params = Vector4.Zero;
 
                 for (int i = 0; i < nparams; i++)
                 {
@@ -216,13 +251,13 @@ namespace CodeWalker.Rendering
                     if (sparams[i]?.Data is not Vector4 value) continue;
                     switch (h)
                     {
-                        case ShaderParamNames.AlphaTest: VSGeomVars.Vars.AlphaTest = value; break;
-                        case ShaderParamNames.AlphaScale: VSGeomVars.Vars.AlphaScale = value; break;
-                        case ShaderParamNames.UseTreeNormals: VSGeomVars.Vars.UseTreeNormals = value; break;
-                        case ShaderParamNames.treeLod2Normal: VSGeomVars.Vars.treeLod2Normal = value; break;
-                        case ShaderParamNames.treeLod2Params: VSGeomVars.Vars.treeLod2Params = value; break;
-                        case ShaderParamNames.umGlobalParams: VSWindVars.Vars.umGlobalParams = value; break;
-                        case ShaderParamNames.WindGlobalParams: VSWindVars.Vars.WindGlobalParams = value; break;
+                        case ShaderParamNames.AlphaTest: vsVars.AlphaTest = value; break;
+                        case ShaderParamNames.AlphaScale: vsVars.AlphaScale = value; break;
+                        case ShaderParamNames.UseTreeNormals: vsVars.UseTreeNormals = value; break;
+                        case ShaderParamNames.treeLod2Normal: vsVars.treeLod2Normal = value; break;
+                        case ShaderParamNames.treeLod2Params: vsVars.treeLod2Params = value; break;
+                        case ShaderParamNames.umGlobalParams: windVars.umGlobalParams = value; break;
+                        case ShaderParamNames.WindGlobalParams: windVars.WindGlobalParams = value; break;
                     }
                 }
 
@@ -230,23 +265,14 @@ namespace CodeWalker.Rendering
             }
             else
             {
-                VSGeomVars.Vars.AlphaTest = Vector4.Zero;
-                VSGeomVars.Vars.AlphaScale = Vector4.Zero;
-                VSGeomVars.Vars.UseTreeNormals = Vector4.Zero;
-                VSGeomVars.Vars.treeLod2Normal = Vector4.Zero;
-                VSGeomVars.Vars.treeLod2Params = Vector4.Zero;
-                VSWindVars.Vars.umGlobalParams = geom.UmGlobalParams;
-                VSWindVars.Vars.WindGlobalParams = geom.WindGlobalParams;
+                vsVars.AlphaTest = Vector4.Zero;
+                vsVars.AlphaScale = Vector4.Zero;
+                vsVars.UseTreeNormals = Vector4.Zero;
+                vsVars.treeLod2Normal = Vector4.Zero;
+                vsVars.treeLod2Params = Vector4.Zero;
+                windVars.umGlobalParams = geom.UmGlobalParams;
+                windVars.WindGlobalParams = geom.WindGlobalParams;
             }
-
-            VSGeomVars.Update(context);
-            VSGeomVars.SetVSCBuffer(context, 3);
-
-            // Update wind vars with per-geometry umGlobalParams
-            VSWindVars.Vars.WindVector = WindVector;
-            VSWindVars.Vars.GlobalTimer = WindTimer;
-            VSWindVars.Update(context);
-            VSWindVars.SetVSCBuffer(context, 4);
 
             if ((geom.RenderableTextures != null) && (geom.RenderableTextures.Length > 0))
             {
@@ -296,16 +322,8 @@ namespace CodeWalker.Rendering
 
 
             bool usediff = ((texture != null) && (texture.Texture2D != null) && (texture.ShaderResourceView != null));
-            PSEntityVars.Vars.EnableTexture = usediff ? 1u : 0u;
-            PSEntityVars.Update(context);
-            PSEntityVars.SetPSCBuffer(context, 1);
-
-            if (usediff && texture != null)
-            {
-                context.PixelShader.SetSampler(0, SceneSampler(texsampler));
-                //context.PixelShader.SetShaderResource(0, difftex.ShaderResourceView);
-                texture.SetPSResource(context, 0);
-            }
+            psVars.EnableTexture = usediff ? 1u : 0u;
+            textures[0] = usediff ? texture!.ShaderResourceView : null;
         }
 
         public override void UnbindResources(DeviceContext context)

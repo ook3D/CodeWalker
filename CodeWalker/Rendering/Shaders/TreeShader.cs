@@ -186,6 +186,17 @@ namespace CodeWalker.Rendering
             return true;
         }
 
+        internal SamplerState PixelSampler => SceneSampler(texsampler);
+
+        internal void GetSceneVars(Shadowmap? shadowmap, ShaderGlobalLights lights, ref BasicShaderPSSceneVars psVars)
+        {
+            psVars.GlobalLights = lights.Params;
+            psVars.EnableShadows = (shadowmap != null) ? 1u : 0u;
+            psVars.RenderMode = RenderMode;
+            psVars.RenderModeIndex = RenderModeIndex;
+            psVars.RenderSamplerCoord = RenderSamplerCoord;
+        }
+
         public override void SetSceneVars(DeviceContext context, Camera camera, Shadowmap? shadowmap, ShaderGlobalLights lights)
         {
             VSSceneVars.Vars.ViewProj = Matrix.Transpose(camera.ViewProjMatrix);
@@ -198,11 +209,7 @@ namespace CodeWalker.Rendering
                 shadowmap.SetFinalRenderResources(context);
             }
 
-            PSSceneVars.Vars.GlobalLights = lights.Params;
-            PSSceneVars.Vars.EnableShadows = (shadowmap != null) ? 1u : 0u;
-            PSSceneVars.Vars.RenderMode = RenderMode;
-            PSSceneVars.Vars.RenderModeIndex = RenderModeIndex;
-            PSSceneVars.Vars.RenderSamplerCoord = RenderSamplerCoord;
+            GetSceneVars(shadowmap, lights, ref PSSceneVars.Vars);
             PSSceneVars.Update(context);
             PSSceneVars.SetPSCBuffer(context, 0);
         }
@@ -230,52 +237,73 @@ namespace CodeWalker.Rendering
 
         public override void SetGeomVars(DeviceContext context, RenderableGeometry geom)
         {
+            GeometryTextures textures = default;
+            GetGeomVars(geom, ref PSGeomVars.Vars, ref VSGeomVars.Vars, ref VSWindVars.Vars, ref textures);
+            VSWindVars.Vars.GlobalTimer = WindTimer;
+
+            VSGeomVars.Update(context);
+            VSGeomVars.SetVSCBuffer(context, 4);
+            VSWindVars.Update(context);
+            VSWindVars.SetVSCBuffer(context, 9);
+            PSGeomVars.Update(context);
+            PSGeomVars.SetPSCBuffer(context, 2);
+
+            if (textures[0] != null)
+            {
+                context.PixelShader.SetSampler(0, PixelSampler);
+            }
+            if (textures[GeometryTextures.TintPalette] != null)
+            {
+                context.VertexShader.SetSampler(0, tintsampler);
+            }
+            textures.Bind(context);
+        }
+
+        /// <summary>Everything about a geometry. Fields it doesn't name are always 0, and GlobalTimer is the frame's.</summary>
+        internal void GetGeomVars(RenderableGeometry geom, ref BasicShaderPSGeomVars psVars, ref TreeShaderVSGeomVars vsVars,
+            ref TreeShaderVSWindVars windVars, ref GeometryTextures textures)
+        {
             // VS Geom vars
             uint windflag = geom.EnableWind ? 1u : 0u;
 
-            VSGeomVars.Vars.EnableTint = 0;
-            VSGeomVars.Vars.TintYVal = 0.0f;
-            VSGeomVars.Vars.IsDecal = 0;
-            VSGeomVars.Vars.EnableWind = windflag;
-            VSGeomVars.Vars.WindOverrideParams = geom.WindOverrideParams;
-            VSGeomVars.Update(context);
-            VSGeomVars.SetVSCBuffer(context, 4);
+            vsVars.EnableTint = 0;
+            vsVars.TintYVal = 0.0f;
+            vsVars.IsDecal = 0;
+            vsVars.EnableWind = windflag;
+            vsVars.WindOverrideParams = geom.WindOverrideParams;
 
             // Tree wind vars from material
-            VSWindVars.Vars.umGlobalParams = geom.UmGlobalParams;
-            VSWindVars.Vars.WindGlobalParams = geom.WindGlobalParams;
-            VSWindVars.Vars.GlobalTimer = WindTimer;
-            VSWindVars.Update(context);
-            VSWindVars.SetVSCBuffer(context, 9);
+            windVars.umGlobalParams = geom.UmGlobalParams;
+            windVars.WindGlobalParams = geom.WindGlobalParams;
 
             // PS Geom vars
             RenderableTexture? diffuse = null;
             RenderableTexture? tintpal = null;
 
-            PSGeomVars.Vars.EnableTexture = 0;
-            PSGeomVars.Vars.EnableTint = 0;
-            PSGeomVars.Vars.EnableNormalMap = 0;
-            PSGeomVars.Vars.EnableSpecMap = 0;
-            PSGeomVars.Vars.EnableDetailMap = 0;
-            PSGeomVars.Vars.IsDecal = 0;
-            PSGeomVars.Vars.IsEmissive = 0;
-            PSGeomVars.Vars.IsDistMap = 0;
-            PSGeomVars.Vars.bumpiness = geom.bumpiness;
-            PSGeomVars.Vars.AlphaScale = 1.0f;
-            PSGeomVars.Vars.HardAlphaBlend = 0.0f;
-            PSGeomVars.Vars.AlphaMode = MaterialAlpha.Mode((geom.DrawableGeom?.Shader?.FileName.Hash ?? 0), (geom.DrawableGeom?.Shader?.RenderBucket ?? 0));
-            if (PSGeomVars.Vars.AlphaMode == 6)
+            psVars.EnableTexture = 0;
+            psVars.EnableTint = 0;
+            psVars.EnableNormalMap = 0;
+            psVars.EnableSpecMap = 0;
+            psVars.EnableDetailMap = 0;
+            psVars.IsDecal = 0;
+            psVars.IsEmissive = 0;
+            psVars.IsDistMap = 0;
+            psVars.bumpiness = geom.bumpiness;
+            psVars.AlphaScale = 1.0f;
+            psVars.HardAlphaBlend = 0.0f;
+            psVars.AlphaMode = MaterialAlpha.Mode((geom.DrawableGeom?.Shader?.FileName.Hash ?? 0), (geom.DrawableGeom?.Shader?.RenderBucket ?? 0));
+            if (psVars.AlphaMode == 6)
             {
                 // PC trees convert scaled alpha to coverage by multiplying it by two.
-                PSGeomVars.Vars.AlphaScale = geom.TreeAlphaScale * 2.0f;
-                PSGeomVars.Vars.HardAlphaBlend = geom.TreeAlphaTest;
+                psVars.AlphaScale = geom.TreeAlphaScale * 2.0f;
+                psVars.HardAlphaBlend = geom.TreeAlphaTest;
             }
-            PSGeomVars.Vars.specMapIntMask = geom.specMapIntMask;
-            PSGeomVars.Vars.specularIntensityMult = geom.specularIntensityMult;
-            PSGeomVars.Vars.specularFalloffMult = geom.specularFalloffMult;
-            PSGeomVars.Vars.specularFresnel = geom.specularFresnel;
-            PSGeomVars.Vars.wetnessMultiplier = geom.wetnessMultiplier;
-            PSGeomVars.Vars.SpecOnly = 0;
+            psVars.specMapIntMask = geom.specMapIntMask;
+            psVars.specularIntensityMult = geom.specularIntensityMult;
+            psVars.specularFalloffMult = geom.specularFalloffMult;
+            psVars.specularFresnel = geom.specularFresnel;
+            psVars.wetnessMultiplier = geom.wetnessMultiplier;
+            psVars.SpecOnly = 0;
 
             if ((geom.RenderableTextures != null) && (geom.RenderableTextures.Length > 0))
             {
@@ -297,19 +325,14 @@ namespace CodeWalker.Rendering
 
             if (diffuse is { Texture2D: not null, ShaderResourceView: not null })
             {
-                PSGeomVars.Vars.EnableTexture = 1;
-                context.PixelShader.SetSampler(0, SceneSampler(texsampler));
-                diffuse.SetPSResource(context, 0);
+                psVars.EnableTexture = 1;
+                textures[0] = diffuse.ShaderResourceView;
             }
 
             if (tintpal != null && tintpal.Texture2D != null)
             {
-                context.VertexShader.SetSampler(0, tintsampler);
-                tintpal.SetVSResource(context, 0);
+                textures[GeometryTextures.TintPalette] = tintpal.ShaderResourceView;
             }
-
-            PSGeomVars.Update(context);
-            PSGeomVars.SetPSCBuffer(context, 2);
         }
 
         public override void UnbindResources(DeviceContext context)

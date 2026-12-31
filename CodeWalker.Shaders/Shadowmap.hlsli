@@ -2,7 +2,12 @@
 
 //Texture2DArray<float> Depthmap : register(t1);
 //SamplerState DepthmapSS : register(s1);
+#ifdef GPU_SCENE
+#include "GpuDraw.hlsli"
+#define Depthmap Textures[ShadowTexture]
+#else
 Texture2D Depthmap : register(t1);
+#endif
 SamplerComparisonState DepthmapSS : register(s1);
 
 cbuffer ShadowmapVars : register(b1)

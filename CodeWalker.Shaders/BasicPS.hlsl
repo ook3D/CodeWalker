@@ -45,7 +45,10 @@ float4 main(VS_OUTPUT input) : SV_TARGET
             else if (RenderSamplerCoord == 3) texc = input.Texcoord2 + parallaxTexOffset;
         }
 
-        c = Colourmap.Sample(TextureSS, texc);
+        if (EnableTexture & 1) //diffuse2 may be there alone, while diffuse1 is still loading
+        {
+            c = Colourmap.Sample(TextureSS, texc);
+        }
 
         if (EnableTexture > 1) //2+ enables diffuse2
         {

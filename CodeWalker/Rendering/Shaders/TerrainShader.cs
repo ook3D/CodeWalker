@@ -89,6 +89,9 @@ namespace CodeWalker.Rendering
         SamplerState? texsampler;
         SamplerState? texsampleranis;
         SamplerState? texsamplertnt;
+        Texture2D flatNormalTexture;
+        /// <summary>Points straight up, for a normal layer that is missing or still loading: the shader samples all of them or none.</summary>
+        internal ShaderResourceView FlatNormal { get; }
         public bool AnisotropicFilter = false;
         public WorldRenderMode RenderMode = WorldRenderMode.Default;
         public int RenderVertexColourIndex = 1;
@@ -181,6 +184,20 @@ namespace CodeWalker.Rendering
                 MipLodBias = 0,
             });
 
+            //8 bits can't hold 0.5 exactly, half floats can
+            using var stream = DataStream.Create(new ushort[] { 0x3800, 0x3800, 0x3C00, 0x3C00 }, true, false);
+            flatNormalTexture = new Texture2D(device, new Texture2DDescription()
+            {
+                Width = 1,
+                Height = 1,
+                MipLevels = 1,
+                ArraySize = 1,
+                Format = Format.R16G16B16A16_Float,
+                SampleDescription = new CodeWalker.Rendering.Direct3D12.SampleDescription(1, 0),
+                Usage = ResourceUsage.Immutable,
+                BindFlags = BindFlags.ShaderResource,
+            }, new[] { new DataBox(stream.DataPointer, 8, 8) });
+            FlatNormal = new ShaderResourceView(device, flatNormalTexture);
         }
 
 
@@ -279,7 +296,9 @@ namespace CodeWalker.Rendering
             return false;
         }
 
-        public override void SetSceneVars(DeviceContext context, Camera camera, Shadowmap? shadowmap, ShaderGlobalLights lights)
+        internal SamplerState PixelSampler => SceneSampler((AnisotropicFilter ? texsampleranis : texsampler)!);
+
+        internal void GetSceneVars(Shadowmap? shadowmap, ShaderGlobalLights lights, ref TerrainShaderPSSceneVars psVars)
         {
             uint rendermode = 0;
             uint rendermodeind = 1;
@@ -320,16 +339,20 @@ namespace CodeWalker.Rendering
             }
 
 
+            psVars.GlobalLights = lights.Params;
+            psVars.EnableShadows = (shadowmap != null) ? 1u : 0u;
+            psVars.RenderMode = rendermode;
+            psVars.RenderModeIndex = rendermodeind;
+            psVars.RenderSamplerCoord = (uint)RenderTextureSamplerCoord;
+        }
+
+        public override void SetSceneVars(DeviceContext context, Camera camera, Shadowmap? shadowmap, ShaderGlobalLights lights)
+        {
             VSSceneVars.Vars.ViewProj = Matrix.Transpose(camera.ViewProjMatrix);
             VSSceneVars.Update(context);
             VSSceneVars.SetVSCBuffer(context, 0);
 
-
-            PSSceneVars.Vars.GlobalLights = lights.Params;
-            PSSceneVars.Vars.EnableShadows = (shadowmap != null) ? 1u : 0u;
-            PSSceneVars.Vars.RenderMode = rendermode;
-            PSSceneVars.Vars.RenderModeIndex = rendermodeind;
-            PSSceneVars.Vars.RenderSamplerCoord = (uint)RenderTextureSamplerCoord;
+            GetSceneVars(shadowmap, lights, ref PSSceneVars.Vars);
             PSSceneVars.Update(context);
             PSSceneVars.SetPSCBuffer(context, 0);
 
@@ -361,6 +384,37 @@ namespace CodeWalker.Rendering
 
         public override void SetGeomVars(DeviceContext context, RenderableGeometry geom)
         {
+            GeometryTextures textures = default;
+            var paletteHeight = GetGeomVars(geom, ref PSGeomVars.Vars, ref VSGeomVars.Vars, ref textures);
+            if (paletteHeight > 0)
+            {
+                //this is slightly dodgy but vsentvarsdata should have the correct value in it...
+                VSGeomVars.Vars.TintYVal = (VSEntityVars.Vars.TintPaletteIndex + 0.5f) / paletteHeight;
+            }
+            PSGeomVars.Update(context);
+            PSGeomVars.SetPSCBuffer(context, 2);
+            VSGeomVars.Update(context);
+            VSGeomVars.SetVSCBuffer(context, 4);
+
+            context.VertexShader.SetSampler(0, texsamplertnt);
+            context.PixelShader.SetSampler(0, PixelSampler);
+            textures.Bind(context);
+            if (PSGeomVars.Vars.EnableHeightMap != 0) //samples all four, and a missing one has no height
+            {
+                for (int slot = 12; slot < 16; slot++)
+                {
+                    context.PixelShader.SetShaderResource(slot, textures[slot]);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Everything about a geometry that isn't the entity's: TintYVal is the entity's palette index + 0.5, divided by
+        /// the height that is returned (0 without a palette).
+        /// </summary>
+        internal float GetGeomVars(RenderableGeometry geom, ref TerrainShaderPSGeomVars psVars, ref TerrainShaderVSGeomVars vsVars,
+            ref GeometryTextures textures)
+        {
             RenderableTexture? texture0 = null;
             RenderableTexture? texture1 = null;
             RenderableTexture? texture2 = null;
@@ -377,7 +431,7 @@ namespace CodeWalker.Rendering
             RenderableTexture? heightmap1 = null;
             RenderableTexture? heightmap2 = null;
             RenderableTexture? heightmap3 = null;
-            float tntpalind = 0.0f;
+            float paletteHeight = 0.0f;
             bool usevc = true;
 
             if ((geom.RenderableTextures != null) && (geom.RenderableTextures.Length > 0))
@@ -433,8 +487,7 @@ namespace CodeWalker.Rendering
                             tintpal = itex;
                             if (tintpal?.Key != null)
                             {
-                                //this is slightly dodgy but vsentvarsdata should have the correct value in it...
-                                tntpalind = (VSEntityVars.Vars.TintPaletteIndex + 0.5f) / tintpal.Key.Height;
+                                paletteHeight = tintpal.Key.Height;
                             }
                             break;
                         case ShaderParamNames.heightMapSamplerLayer0:
@@ -520,10 +573,10 @@ namespace CodeWalker.Rendering
                     case ShaderParamNames.SpecSampler:
                         break;
                     default:
-                        if (geom.RenderableTextures is not { } textures || geom.TextureParamHashes is not { } hashes) break;
-                        for (int i = 0; i < Math.Min(textures.Length, hashes.Length); i++)
+                        if (geom.RenderableTextures is not { } sources || geom.TextureParamHashes is not { } hashes) break;
+                        for (int i = 0; i < Math.Min(sources.Length, hashes.Length); i++)
                         {
-                            var itex = textures[i];
+                            var itex = sources[i];
                             var ihash = hashes[i];
                             if (ihash == RenderTextureSampler)
                             {
@@ -563,49 +616,44 @@ namespace CodeWalker.Rendering
             }
 
 
-            PSGeomVars.Vars.EnableTexture0 = usediff0 ? 1u : 0u;
-            PSGeomVars.Vars.EnableTexture1 = usediff1 ? 1u : 0u;
-            PSGeomVars.Vars.EnableTexture2 = usediff2 ? 1u : 0u;
-            PSGeomVars.Vars.EnableTexture3 = usediff3 ? 1u : 0u;
-            PSGeomVars.Vars.EnableTexture4 = usediff4 ? 1u : 0u;
-            PSGeomVars.Vars.EnableTextureMask = usemask ? 1u : 0u;
-            PSGeomVars.Vars.EnableNormalMap = usenm ? 1u : 0u;
-            PSGeomVars.Vars.ShaderName = (geom.DrawableGeom?.Shader?.Name.Hash ?? 0);
-            PSGeomVars.Vars.EnableTint = usetint ? 1u : 0u;
-            PSGeomVars.Vars.EnableVertexColour = usevc ? 1u : 0u;
-            PSGeomVars.Vars.bumpiness = bumpiness;
-            PSGeomVars.Vars.EnableHeightMap = useheight ? 1u : 0u;
-            PSGeomVars.Vars.heightScale = new Vector4(geom.heightScale0, geom.heightScale1, geom.heightScale2, geom.heightScale3);
-            PSGeomVars.Vars.heightBias = new Vector4(geom.heightBias0, geom.heightBias1, geom.heightBias2, geom.heightBias3);
-            PSGeomVars.Update(context);
-            PSGeomVars.SetPSCBuffer(context, 2);
+            psVars.EnableTexture0 = usediff0 ? 1u : 0u;
+            psVars.EnableTexture1 = usediff1 ? 1u : 0u;
+            psVars.EnableTexture2 = usediff2 ? 1u : 0u;
+            psVars.EnableTexture3 = usediff3 ? 1u : 0u;
+            psVars.EnableTexture4 = usediff4 ? 1u : 0u;
+            psVars.EnableTextureMask = usemask ? 1u : 0u;
+            psVars.EnableNormalMap = usenm ? 1u : 0u;
+            psVars.ShaderName = (geom.DrawableGeom?.Shader?.Name.Hash ?? 0);
+            psVars.EnableTint = usetint ? 1u : 0u;
+            psVars.EnableVertexColour = usevc ? 1u : 0u;
+            psVars.bumpiness = bumpiness;
+            psVars.EnableHeightMap = useheight ? 1u : 0u;
+            psVars.heightScale = new Vector4(geom.heightScale0, geom.heightScale1, geom.heightScale2, geom.heightScale3);
+            psVars.heightBias = new Vector4(geom.heightBias0, geom.heightBias1, geom.heightBias2, geom.heightBias3);
 
-            VSGeomVars.Vars.EnableTint = usetint ? 1u : 0u;
-            VSGeomVars.Vars.TintYVal = tntpalind;
-            VSGeomVars.Update(context);
-            VSGeomVars.SetVSCBuffer(context, 4);
+            vsVars.EnableTint = usetint ? 1u : 0u;
+            vsVars.TintYVal = 0.0f;
 
-
-            context.VertexShader.SetSampler(0, texsamplertnt);
-            context.PixelShader.SetSampler(0, SceneSampler(AnisotropicFilter ? texsampleranis : texsampler));
-
-            if (usediff0 && texture0 != null) texture0.SetPSResource(context, 0);
-            if (usediff1 && texture1 != null) texture1.SetPSResource(context, 2);
-            if (usediff2 && texture2 != null) texture2.SetPSResource(context, 3);
-            if (usediff3 && texture3 != null) texture3.SetPSResource(context, 4);
-            if (usediff4 && texture4 != null) texture4.SetPSResource(context, 5);
-            if (usemask && texturemask != null) texturemask.SetPSResource(context, 6);
-            if (usetint && tintpal != null) tintpal.SetVSResource(context, 0);
-            if (normals0 != null) normals0.SetPSResource(context, 7);
-            if (normals1 != null) normals1.SetPSResource(context, 8);
-            if (normals2 != null) normals2.SetPSResource(context, 9);
-            if (normals3 != null) normals3.SetPSResource(context, 10);
-            if (normals4 != null) normals4.SetPSResource(context, 11);
-            if (useheight0 && heightmap0 != null) heightmap0.SetPSResource(context, 12);
-            if (useheight1 && heightmap1 != null) heightmap1.SetPSResource(context, 13);
-            if (useheight2 && heightmap2 != null) heightmap2.SetPSResource(context, 14);
-            if (useheight3 && heightmap3 != null) heightmap3.SetPSResource(context, 15);
-
+            textures[0] = texture0?.ShaderResourceView;
+            textures[2] = texture1?.ShaderResourceView;
+            textures[3] = texture2?.ShaderResourceView;
+            textures[4] = texture3?.ShaderResourceView;
+            textures[5] = texture4?.ShaderResourceView;
+            textures[6] = texturemask?.ShaderResourceView;
+            if (usenm)
+            {
+                textures[7] = normals0?.ShaderResourceView ?? FlatNormal;
+                textures[8] = normals1?.ShaderResourceView ?? FlatNormal;
+                textures[9] = normals2?.ShaderResourceView ?? FlatNormal;
+                textures[10] = normals3?.ShaderResourceView ?? FlatNormal;
+                textures[11] = normals4?.ShaderResourceView ?? FlatNormal;
+            }
+            textures[12] = heightmap0?.ShaderResourceView;
+            textures[13] = heightmap1?.ShaderResourceView;
+            textures[14] = heightmap2?.ShaderResourceView;
+            textures[15] = heightmap3?.ShaderResourceView;
+            textures[GeometryTextures.TintPalette] = tintpal?.ShaderResourceView;
+            return paletteHeight;
         }
 
         public override void UnbindResources(DeviceContext context)
@@ -662,6 +710,9 @@ namespace CodeWalker.Rendering
                 texsamplertnt.Dispose();
                 texsamplertnt = null;
             }
+
+            FlatNormal.Dispose();
+            flatNormalTexture.Dispose();
 
             foreach (InputLayout layout in layouts.Values)
             {

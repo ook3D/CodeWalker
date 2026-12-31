@@ -20,7 +20,10 @@ namespace CodeWalker.Rendering.Direct3D12
         private readonly D12.ID3D12DescriptorHeap copies;
         private readonly nuint start;
 
-        public int Used => slots.Used;
+        /// <summary>The number of an empty texture, which reads as zero.</summary>
+        public const int None = 0;
+
+        public int Used => slots.Used - 1;
 
         public TextureSlots(Device device, DescriptorRing ring)
         {
@@ -35,6 +38,7 @@ namespace CodeWalker.Rendering.Direct3D12
                 native.CopyDescriptorsSimple(1, GetCopy(i), empty, Type);
             }
             ring.Reserve(copies, Capacity);
+            slots.Allocate(); // None
         }
 
         private D12.CpuDescriptorHandle GetCopy(int slot)

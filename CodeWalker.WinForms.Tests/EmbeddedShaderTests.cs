@@ -24,7 +24,9 @@ public class EmbeddedShaderTests
             if ((reflection.Description.Version & 0xFF) > 0x50) // for commands that the GPU writes
             {
                 Assert.StartsWith("Gpu", filename);
-                _ = new IndirectShader((reflection.Description.Version >> 16) switch { 0 => ShaderKind.Pixel, 1 => ShaderKind.Vertex, _ => ShaderKind.Compute }, bytes);
+                var kind = (reflection.Description.Version >> 16) switch { 0 => ShaderKind.Pixel, 1 => ShaderKind.Vertex, _ => ShaderKind.Compute };
+                var scene = kind == ShaderKind.Compute || filename.StartsWith("GpuShadow", StringComparison.Ordinal);
+                _ = new IndirectShader(kind, bytes, scene ? IndirectLayout.Scene : IndirectLayout.Material);
                 continue;
             }
             using DeviceChild shader = (reflection.Description.Version >> 16) switch

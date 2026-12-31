@@ -424,6 +424,7 @@ namespace CodeWalker.Forms
                     geometry.specularFresnel = tint.SpecularFresnel;
                     geometry.specular2Factor = tint.SecondaryFalloff;
                     geometry.WeaponSpecularColour = new Vector4(tint.SecondaryColour, tint.SecondaryIntensity);
+                    geometry.Changed();
                 }
             }
         }

@@ -231,7 +231,7 @@ namespace CodeWalker.Rendering
             }
             foreach (var bucket in shaders.RenderBuckets)
             {
-                bucket.Batches.Clear();
+                bucket.RemoveBatches();
             }
         }
 
@@ -2241,6 +2241,8 @@ namespace CodeWalker.Rendering
             ArchetypeRenderables.Clear();
             RequiredParents.Clear();
             RenderEntities.Clear();
+            entitiesOutOfView.Clear();
+            entityInView = false;
 
             foreach (var ymap in renderworldVisibleYmapDict.Values)
             {
@@ -2319,6 +2321,7 @@ namespace CodeWalker.Rendering
                                 if (rndbl != null)
                                 {
                                     RenderEntities.Add(pent);
+                                    entitiesOutOfView.Add(pent);
                                 }
                             }
                             parentRef = rndbl;
@@ -2340,6 +2343,7 @@ namespace CodeWalker.Rendering
                     if (ae.EntityDef == null) continue; //nothing to render...
                     ae.EntityDef.Distance = (ae.EntityDef.Position - camera.Position).Length();
                     renderworldentities.Add(ae.EntityDef);
+                    entitiesOutOfView.Add(ae.EntityDef);
                 }
             }
 
@@ -2372,9 +2376,11 @@ namespace CodeWalker.Rendering
 
                         if (HideEntities.ContainsKey(ent.EntityHash)) continue; //don't render hidden entities!
 
+                        entityInView = !MapViewEnabled && !camera.IsMapView && !camera.IsOrthographic && !entitiesOutOfView.Contains(ent);
                         RenderArchetype(ent.Archetype, ent, rent.Renderable, false);
                     }
                 }
+                entityInView = false;
             }
 
 
@@ -3859,6 +3865,10 @@ namespace CodeWalker.Rendering
 
         private uint lastInstanceId;
 
+        //what is drawn just now was found by RenderLodManager.EntityInFrustum, so the GPU may repeat that test
+        private bool entityInView;
+        private readonly HashSet<YmapEntityDef> entitiesOutOfView = new(); //that nobody tested, or that may be out of view
+
         private bool RenderRenderable(Renderable? rndbl, Archetype? arche, YmapEntityDef? entity)
         {
             //enqueue a single renderable for rendering.
@@ -4020,7 +4030,7 @@ namespace CodeWalker.Rendering
                 }
                 rginst.Inst.InstanceId = lastInstanceId;
                 //what is selected can be drawn in part, and with all its models
-                rginst.Inst.InGpuScene = !isselected && (entity != null) && (shaders.GpuScene?.Submit(entity, rginst.Inst) ?? false);
+                rginst.Inst.GpuInstance = (!isselected && (entity != null)) ? shaders.Submit(entity, rginst.Inst, entityInView) : null;
 
                 RenderableModel[] models = isselected ? rndbl.AllModels : rndbl.HDModels;
 

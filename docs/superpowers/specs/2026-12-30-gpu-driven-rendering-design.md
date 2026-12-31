@@ -242,6 +242,39 @@ Stage 4 is the hardest. If the work has to stop early, stages 2 and 3 are worth 
 - WARP reads constants for shader threads that have already ended, up to 64 KB behind the start of the buffer, and loses the device
   if there is no memory. The frame constants therefore always get 64 KB. Later stages that index constants need the same.
 
+### Stage 3 as built
+
+- **Order.** Every family keeps today's order, one command per draw item and no instancing, not only decals, alpha and glass. The
+  depth test is `GreaterEqual`, so of two opaque surfaces in the same place the last one shows, and fences and other alpha-tested
+  materials (`AlphaMode` 4) blend by what was drawn before them. The CPU keeps the list while it enqueues, without a sort: a batch
+  holds its GPU draws in runs, and what the old path draws of the same batch goes between them. A run ends where the vertex format
+  changes or an old-path object comes in, and each run is one `ExecuteIndirect` call. The cost on the CPU: 8 bytes per draw item,
+  one call per run, and a pipeline change where the vertex format changes. Shaders with mixed vertex formats give short runs.
+- **Who draws what.** Decided per geometry: a shader file that CodeWalker knows, in a family of this stage, with vertices without
+  bones. All others stay on the old path: skinned vertices, hair, cable, cloth, fur, water, unknown shader files, animated models
+  and simulated cloth, the selected object, and what has no map entity or is drawn a second time in a frame. Alpha, glass and
+  cloth materials in render bucket 1 or 7 belong to the list that is sorted by distance and stay there, too.
+- **Constants.** The C# functions that fill the constants of the old path fill the rows as well (512 bytes per material), and the
+  shaders are the old HLSL compiled again with `GPU_SCENE`. There is one place for each rule. Mesh, material and texture numbers
+  come with the command; the shader reads only the entity from a table.
+- **What was left over.** On the old path some materials read a texture or constant that the object before them had set. That
+  cannot be repeated in a table, so both paths now use a neutral value: no normal or specular map unless the material has one, a
+  flat normal and no height for missing terrain layers, zero for missing parameters of `trees_lod2`, and nothing of the last
+  object's bones, cloth or interior flag. `LeftoverStateTests` has one case for each.
+- **Skipping what did not change.** Each model drawn in a frame is still looked at once, but its rows are only made again if
+  something is different. Textures (with their state), transforms, shader, bucket, vertex format and view settings are compared.
+  The other fields of a `RenderableGeometry` have a counter, raised by `Changed()`; `GpuChangeTests` reads the compiled program and
+  fails if a method writes to one without calling it, or if a shader class starts to use something that is not compared.
+- **The view test** runs on the GPU with the operations of `Frustum.ContainsAABBNoClip` in the same order, for what the CPU has put
+  through that test. Until stage 4 it only confirms the CPU's result. Parents drawn for children that are still loading, space
+  entities, the map view and orthographic views are not tested, as today.
+- **Failure.** The scene exists also without shadows. If any part of it fails, all draws of the frame go back into the batches in
+  their places, and the frame continues on the old path.
+- **Rounding.** On WARP both paths give the same bits. The drivers of real cards optimise the two versions of a pixel shader
+  differently: in the G-buffer a few samples differ by one step of 255, in forward HDR many by less than one step. Depth is equal.
+- Still done by the CPU for each entity and geometry until stage 4: picking, `TryGetRenderable` with its texture lookups, one row
+  comparison per entity, and adding to the lists.
+
 ## Checking without captures or speed runs
 
 The existing CPU code is the reference. Tests in `CodeWalker.WinForms.Tests/Direct3D12/` run on the software device (WARP) with the

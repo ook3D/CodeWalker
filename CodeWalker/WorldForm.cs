@@ -2446,7 +2446,7 @@ namespace CodeWalker
 
             gameFileCache.MaxFrameStep = 1.0; //time without frames (minimised) doesn't expire loaded files
             Renderer = new Renderer(this, gameFileCache);
-            Renderer.UseGpuScene(reason => LogError("Shadows are drawn without GPU-driven rendering in this window: " + reason));
+            Renderer.UseGpuScene(reason => LogError("This window is drawn without GPU-driven rendering, because it is not available or has failed: " + reason));
             camera = Renderer.camera;
             timecycle = Renderer.timecycle;
             weather = Renderer.weather;

@@ -118,6 +118,11 @@ internal sealed class Placed(Renderable renderable, Vector3 position)
     public Vector3 Scale = Vector3.One;
     public Vector3 Centre;
     public float Radius = 2;
+    public bool Interior;
+    public uint Tint;
+    public Vector2? Ambient;
+    /// <summary>The CPU has tested the box of the entity against the view.</summary>
+    public bool InView;
 
     public RenderableInst GetInst(Vector3 camera) => new()
     {
@@ -132,6 +137,9 @@ internal sealed class Placed(Renderable renderable, Vector3 position)
         BBMax = Position + Centre + Radius,
         Distance = (Position - camera).Length(),
         CastShadow = true,
+        IsInterior = Interior,
+        TintPaletteIndex = Tint,
+        AmbientScale = Ambient,
     };
 }
 
@@ -158,7 +166,7 @@ internal sealed class ShadowRig : IDisposable
         Shaders.GlobalLights.Params.LightDir = Vector3.Normalize(new Vector3(0.4f, 0.3f, 0.85f));
         if (capacity > 0)
         {
-            Shaders.GpuScene = new GpuScene(test.Device, capacity);
+            Shaders.GpuScene = new GpuScene(test.Device, Shaders, capacity);
         }
         Camera.OnWindowResize(1280, 720);
         Look(Vector3.Zero);
@@ -174,6 +182,7 @@ internal sealed class ShadowRig : IDisposable
     {
         Begin(world);
         Shaders.Shadow.WindVector = wind;
+        Shaders.PrepareGpuScene();
         Shaders.RenderShadowmap(test.Context, Camera);
     }
 
@@ -189,10 +198,10 @@ internal sealed class ShadowRig : IDisposable
         {
             var inst = new RenderableGeometryInst { Inst = placed.GetInst(Camera.Position) };
             inst.Inst.InstanceId = ++instances;
-            inst.Inst.InGpuScene = placed.Entity != null && (Scene?.Submit(placed.Entity, inst.Inst) ?? false);
+            inst.Inst.GpuInstance = placed.Entity == null ? null : Shaders.Submit(placed.Entity, inst.Inst, placed.InView);
             foreach (var model in placed.Renderable.HDModels)
             {
-                foreach (var geometry in model.Geometries)
+                foreach (var geometry in model.Geometries.Where(geometry => !geometry.disableRendering))
                 {
                     inst.Geom = geometry;
                     Shaders.Enqueue(ref inst);
@@ -208,10 +217,12 @@ internal sealed class ShadowRig : IDisposable
         test.Device.EndFrame();
     }
 
+    public float[] ReadDepth() => ReadDepth(test, Shadowmap);
+
     /// <summary>All cascades next to each other.</summary>
-    public unsafe float[] ReadDepth()
+    public static unsafe float[] ReadDepth(TestDevice test, Shadowmap shadowmap)
     {
-        var texture = (Texture2D)typeof(Shadowmap).GetField("DepthTexture", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Shadowmap)!;
+        var texture = (Texture2D)typeof(Shadowmap).GetField("DepthTexture", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(shadowmap)!;
         var description = texture.Description;
         description.Usage = ResourceUsage.Staging;
         description.BindFlags = BindFlags.None;
@@ -294,7 +305,7 @@ internal sealed class ShadowRig : IDisposable
                 }
                 foreach (var mesh in model.Meshes)
                 {
-                    if (mesh != null)
+                    if (mesh is { CastsShadow: true })
                     {
                         expected.Add(((uint)mesh.Slot, (uint)instance.Slot));
                     }
@@ -313,6 +324,11 @@ internal sealed class ShadowRig : IDisposable
         Check(Scene.Items);
         Check(Scene.Meshes);
         Check(Scene.Materials);
+        if (Scene.DrawCommands != null) // or they are not needed yet
+        {
+            Check(Scene.EntityDraws);
+            Check(Scene.MaterialConstants);
+        }
 
         void Check<T>(SceneTable<T> table) where T : unmanaged
         {
@@ -356,7 +372,7 @@ internal static class TestModels
 
     /// <summary>An uneven box, one unit in each direction, whose sides show the whole texture.</summary>
     public static RenderableGeometry Box(Device device, VertexType type = VertexType.Default, VertexDeclarationTypes fields = VertexDeclarationTypes.GTAV1, uint shader = 0, byte bucket = 0,
-        RenderableTexture? texture = null, float size = 1)
+        RenderableTexture? texture = null, float size = 1, uint bones = 0)
     {
         var layout = VertexTypeGTAV.GetLayout(type, fields);
         var stride = layout.Max(element => element.AlignedByteOffset + element.Format switch
@@ -372,6 +388,8 @@ internal static class TestModels
         var indices = new List<ushort>();
         for (var side = 0; side < 6; side++)
         {
+            var tangent = Vector3.Normalize(corners[sides[side][1]] - corners[sides[side][0]]);
+            var normal = Vector3.Normalize(Vector3.Cross(tangent, corners[sides[side][3]] - corners[sides[side][0]]));
             for (var i = 0; i < 4; i++)
             {
                 var vertex = side * 4 + i;
@@ -384,11 +402,34 @@ internal static class TestModels
                         case "POSITION":
                             MemoryMarshal.Write(at, corners[sides[side][i]] * size);
                             break;
+                        case "NORMAL":
+                        case "TANGENT":
+                            var direction = new Vector4(element.SemanticName == "NORMAL" ? normal : tangent, side % 2 == 0 ? 1 : -1);
+                            if (element.Format == Format.R16G16B16A16_Float)
+                            {
+                                MemoryMarshal.Write(at, new Half4(new Half(direction.X), new Half(direction.Y), new Half(direction.Z), new Half(direction.W)));
+                            }
+                            else if (element.Format is Format.R8G8B8A8_SNorm or Format.R8G8B8A8_UNorm)
+                            {
+                                MemoryMarshal.Write(at, (uint)(byte)(sbyte)(direction.X * 127) | (uint)(byte)(sbyte)(direction.Y * 127) << 8 | (uint)(byte)(sbyte)(direction.Z * 127) << 16);
+                            }
+                            else if (element.Format == Format.R32G32B32_Float)
+                            {
+                                MemoryMarshal.Write(at, new Vector3(direction.X, direction.Y, direction.Z));
+                            }
+                            else
+                            {
+                                MemoryMarshal.Write(at, direction);
+                            }
+                            break;
                         case "COLOR":
                             MemoryMarshal.Write(at, 0xFF406080u + (uint)vertex * 0x040302);
                             break;
                         case "BLENDWEIGHTS":
                             MemoryMarshal.Write(at, 0x000000FFu);
+                            break;
+                        case "BLENDINDICES":
+                            MemoryMarshal.Write(at, bones == 0 ? 0 : bones + ((uint)vertex << 8));
                             break;
                         case "TEXCOORD" when element.Format == Format.R16G16_Float:
                             MemoryMarshal.Write(at, new Half2(new Half(coordinate.X), new Half(coordinate.Y)));
@@ -434,31 +475,77 @@ internal static class TestModels
         geometry.RenderableTextures = texture == null ? [] : [texture];
         geometry.RenderableTexturesHD = new RenderableTexture?[geometry.RenderableTextures.Length];
         geometry.TextureParamHashes = texture == null ? [] : [ShaderParamNames.DiffuseSampler];
+        geometry.Changed();
+    }
+
+    public static void SetTextures(RenderableGeometry geometry, params (ShaderParamNames Name, RenderableTexture? Texture)[] textures)
+    {
+        geometry.RenderableTextures = [.. textures.Select(texture => texture.Texture)];
+        geometry.RenderableTexturesHD = new RenderableTexture?[textures.Length];
+        geometry.TextureParamHashes = [.. textures.Select(texture => texture.Name)];
+        geometry.Changed();
+    }
+
+    /// <summary>Sixteen boxes around a place.</summary>
+    public static RenderableInstanceBatchInst Grass(Device device, Vector3 centre, float size = 0.4f)
+    {
+        const uint grassBatch = 916743331;
+        var batch = new YmapGrassInstanceBatch
+        {
+            Batch = new rage__fwGrassInstanceListDef { ScaleRange = Vector3.One, lodDist = 200, LodFadeStartDist = 100, LodInstFadeRange = 1 },
+            Position = centre,
+            AABBMin = centre - 1,
+            AABBMax = centre + 1,
+            Instances = [.. Enumerable.Range(0, 16).Select(i => new rage__fwGrassInstanceListDef__InstanceData
+            {
+                Position = new ArrayOfUshorts3 { u0 = (ushort)(i % 4 * 20000), u1 = 30000, u2 = (ushort)(i / 4 * 20000) },
+                NormalX = 128,
+                NormalY = 128,
+                Scale = 255,
+                Ao = 200,
+            })],
+        };
+        var renderable = new RenderableInstanceBatch();
+        renderable.Init(batch);
+        renderable.Load(device);
+        return new RenderableInstanceBatchInst { Batch = renderable, Renderable = Create(device, Box(device, VertexType.PNCCT, shader: grassBatch, size: size)) };
+    }
+
+    /// <summary>A texture that has not been loaded yet.</summary>
+    public static RenderableTexture Loading()
+    {
+        var result = new RenderableTexture();
+        result.Init(new Texture { Width = 16, Height = 16, Levels = 1 });
+        return result;
     }
 
     /// <summary>A texture with holes in it, which are elsewhere for each seed.</summary>
-    public static unsafe RenderableTexture Texture(Device device, int seed)
+    /// <param name="grey">False for noise in all four channels.</param>
+    /// <param name="levels">Each has noise of its own, so that a wrong one shows.</param>
+    public static unsafe RenderableTexture Texture(Device device, int seed, bool grey = true, int size = 16, int levels = 1)
     {
-        const int size = 16;
         var random = new Random(seed);
-        var pixels = new uint[size * size];
+        var pixels = new uint[size * size * 2];
         for (var i = 0; i < pixels.Length; i++)
         {
-            pixels[i] = (uint)random.Next(256) << 24 | 0x808080;
+            pixels[i] = grey ? (uint)random.Next(256) << 24 | 0x808080 : (uint)random.NextInt64(1L << 32);
         }
         fixed (uint* data = pixels)
         {
+            var first = (IntPtr)data;
             var texture = new Texture2D(device, new Texture2DDescription
             {
                 Width = size,
                 Height = size,
-                MipLevels = 1,
+                MipLevels = levels,
                 ArraySize = 1,
                 Format = Format.R8G8B8A8_UNorm,
                 SampleDescription = new SampleDescription(1, 0),
                 BindFlags = BindFlags.ShaderResource,
-            }, new DataBox((IntPtr)data, size * 4, size * size * 4));
-            return new RenderableTexture { Texture2D = texture, ShaderResourceView = new ShaderResourceView(device, texture), IsLoaded = true };
+            }, [.. Enumerable.Range(0, levels).Select(level => new DataBox(first + (level == 0 ? 0 : size * size * 4 + level * 64), (size >> level) * 4, (size >> level) * (size >> level) * 4))]);
+            var result = new RenderableTexture { Texture2D = texture, ShaderResourceView = new ShaderResourceView(device, texture), IsLoaded = true };
+            result.Init(new Texture { Width = (ushort)size, Height = (ushort)size, Levels = 1 });
+            return result;
         }
     }
 }

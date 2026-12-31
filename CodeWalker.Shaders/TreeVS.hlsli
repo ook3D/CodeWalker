@@ -15,6 +15,12 @@ cbuffer VSSceneVars : register(b0)
     float4x4 ViewProj;
     float4 WindVector;
 }
+#ifdef GPU_SCENE
+#define IsInstanced 0
+cbuffer MaterialVars : register(b2)
+{
+    MATERIAL_VERTEX_HEAD
+#else
 cbuffer VSEntityVars : register(b2)
 {
     float4 CamRel;
@@ -32,6 +38,7 @@ cbuffer VSModelVars : register(b3)
 }
 cbuffer VSGeomVars : register(b4)
 {
+#endif
     uint EnableTint;
     float TintYVal;
     uint IsDecal;
@@ -39,6 +46,12 @@ cbuffer VSGeomVars : register(b4)
     float4 WindOverrideParams;
     float4 globalAnimUV0;
     float4 globalAnimUV1;
+#ifdef GPU_SCENE
+    float4 umGlobalParams;
+    float4 WindGlobalParams;
+}
+#define GlobalTimer PassTimer
+#else
 }
 
 // Tree-specific wind parameters from material
@@ -49,6 +62,7 @@ cbuffer VSTreeWindVars : register(b9)
     float  GlobalTimer;      // accumulated wind timer
     float3 TreeWindPad;
 }
+#endif
 
 // Same VS_OUTPUT as BasicVS for BasicPS compatibility
 struct VS_OUTPUT
@@ -262,7 +276,11 @@ float4 ColourTint(float tx)
     float4 tnt = 1;
     if (EnableTint > 0)
     {
+#ifdef GPU_SCENE
+        tnt = SampleTint(TintTexture, TintHeight, TintWraps, tx);
+#else
         tnt = TintPalette.SampleLevel(TextureSS, float2(tx, TintYVal), 0);
+#endif
     }
     return tnt;
 }

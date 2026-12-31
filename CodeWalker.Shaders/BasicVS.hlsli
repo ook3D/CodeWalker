@@ -6,6 +6,12 @@ cbuffer VSSceneVars : register(b0)
     float4x4 ViewProj;
     float4 WindVector;
 }
+#ifdef GPU_SCENE
+#define IsInstanced 0
+cbuffer MaterialVars : register(b2)
+{
+    MATERIAL_VERTEX_HEAD
+#else
 cbuffer VSEntityVars : register(b2)
 {
     float4 CamRel;
@@ -23,6 +29,7 @@ cbuffer VSModelVars : register(b3)
 }
 cbuffer VSGeomVars : register(b4)
 {
+#endif
     uint EnableTint;
     float TintYVal;
     uint IsDecal;
@@ -351,7 +358,11 @@ float4 ColourTint(float tx, float tx2, uint iid)
     else if (EnableTint > 0)
     {
         float tu = (EnableTint == 1) ? tx : tx2;
+#ifdef GPU_SCENE
+        tnt = SampleTint(TintTexture, TintHeight, TintWraps, tu);
+#else
         tnt = TintPalette.SampleLevel(TextureSS, float2(tu, TintYVal), 0);
+#endif
     }
     return tnt;
 }

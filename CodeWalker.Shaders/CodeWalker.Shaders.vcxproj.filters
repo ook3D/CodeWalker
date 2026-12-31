@@ -158,6 +158,35 @@
     <FxCompile Include="GpuShadowCommandsCS.hlsl"><Filter>GPU scene</Filter></FxCompile>
     <FxCompile Include="GpuShadowVS.hlsl"><Filter>GPU scene</Filter></FxCompile>
     <FxCompile Include="GpuShadowPS.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuDrawCommandsCS.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuBasicVS_PNCT.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuBasicVS_PNCTT.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuBasicVS_PNCTTT.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuBasicVS_PNCCT.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuBasicVS_PNCCTT.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuBasicVS_PNCCTTT.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuBasicVS_PNCTX.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuBasicVS_PNCCTX.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuBasicVS_PNCTTX.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuBasicVS_PNCCTTX.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuBasicVS_PNCTTTX.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuBasicVS_PNCCTTTX.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuTreeVS_PNCT.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuTreeVS_PNCCT.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuTreesLodVS.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuTerrainVS_PNCCT.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuTerrainVS_PNCCTT.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuTerrainVS_PNCCTTX.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuTerrainVS_PNCCTTTX.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuTerrainVS_PNCCTX.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuTerrainVS_PNCTTTX.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuTerrainVS_PNCTTX.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuBasicPS.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuBasicPS_Deferred.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuTerrainPS.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuTerrainPS_Deferred.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuTreesLodPS.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuTreesLodPS_Deferred.hlsl"><Filter>GPU scene</Filter></FxCompile>
     <FxCompile Include="PPFinalPassPS.hlsl">
       <Filter>PostProcessor</Filter>
     </FxCompile>
@@ -311,7 +340,9 @@
     <None Include="Quaternion.hlsli">
       <Filter>Common</Filter>
     </None>
+    <None Include="GpuDraw.hlsli"><Filter>GPU scene</Filter></None>
     <None Include="GpuScene.hlsli"><Filter>GPU scene</Filter></None>
+    <None Include="GpuSceneRows.hlsli"><Filter>GPU scene</Filter></None>
     <None Include="Shadowmap.hlsli">
       <Filter>Shadows</Filter>
     </None>

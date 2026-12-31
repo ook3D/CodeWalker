@@ -9,8 +9,16 @@ using D12 = Vortice.Direct3D12;
 
 namespace CodeWalker.Rendering.Direct3D12
 {
+    internal enum IndirectLayout
+    {
+        /// <summary>Works on the tables of the scene: culling, commands and shadows.</summary>
+        Scene,
+        /// <summary>Draws with the shaders of the world view: GpuDraw.hlsli.</summary>
+        Material,
+    }
+
     /// <summary>
-    /// A shader for the binding layout of <see cref="IndirectCommands"/>. Everything it declares is compared with that
+    /// A shader for one of the binding layouts of <see cref="IndirectCommands"/>. Everything it declares is compared with that
     /// layout here, register space and array size included, because a mismatch would only show as wrong data later.
     /// </summary>
     internal sealed class IndirectShader
@@ -18,7 +26,10 @@ namespace CodeWalker.Rendering.Direct3D12
         public readonly byte[] Bytecode;
         public readonly string Key;
 
-        public IndirectShader(ShaderKind kind, byte[] bytecode)
+        /// <summary>Colour targets a pixel shader writes.</summary>
+        public readonly uint Outputs;
+
+        public IndirectShader(ShaderKind kind, byte[] bytecode, IndirectLayout layout = IndirectLayout.Scene)
         {
             Bytecode = bytecode;
             Key = Convert.ToHexString(SHA256.HashData(bytecode));
@@ -36,12 +47,41 @@ namespace CodeWalker.Rendering.Direct3D12
             for (uint i = 0; i < description.BoundResources; i++)
             {
                 var binding = reflection.GetResourceBindingDescription(i);
-                if (!IsInLayout(kind, binding))
+                if (!(layout == IndirectLayout.Scene ? IsInLayout(kind, binding) : IsInMaterialLayout(kind, binding)))
                 {
                     throw new NotSupportedException($"A {kind} shader declares {binding.Name}, a {binding.Type} of {binding.BindCount} at register {binding.BindPoint} "
-                        + $"in space {binding.Space}, which the layout in IndirectCommands does not have.");
+                        + $"in space {binding.Space}, which the {layout} layout in IndirectCommands does not have.");
                 }
             }
+            if (kind == ShaderKind.Pixel)
+            {
+                for (uint i = 0; i < description.OutputParameters; i++)
+                {
+                    var output = reflection.GetOutputParameterDescription(i);
+                    if (string.Equals(output.SemanticName, "SV_Target", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Outputs |= 1u << (int)output.SemanticIndex;
+                    }
+                }
+            }
+        }
+
+        private static bool IsInMaterialLayout(ShaderKind kind, in InputBindingDescription binding)
+        {
+            var vertex = kind == ShaderKind.Vertex;
+            if (kind == ShaderKind.Compute || (binding.BindCount != 1 && binding.Type != ShaderInputType.Texture))
+            {
+                return false;
+            }
+            return binding.Type switch
+            {
+                ShaderInputType.Texture => binding.Space == IndirectCommands.TextureSpace && binding.BindPoint == 0 && binding.BindCount == 0
+                    && binding.Dimension == Vortice.Direct3D.ShaderResourceViewDimension.Texture2D,
+                ShaderInputType.ConstantBuffer => binding.Space == 0 && binding.BindPoint <= 4,
+                ShaderInputType.Structured => vertex && binding.Space == IndirectCommands.EntitySpace && binding.BindPoint == 0,
+                ShaderInputType.Sampler => vertex ? binding.Space == 1 && binding.BindPoint < 2 : binding.Space == 0 && binding.BindPoint < RootLayout.Samplers,
+                _ => false,
+            };
         }
 
         private static bool IsInLayout(ShaderKind kind, in InputBindingDescription binding)
@@ -67,8 +107,9 @@ namespace CodeWalker.Rendering.Direct3D12
     }
 
     /// <summary>
-    /// What draws need whose commands are written by the GPU: one binding layout for graphics and compute, in which
-    /// buffers are bound by address and textures picked by number, and the shapes of the commands.
+    /// What draws need whose commands are written by the GPU: a binding layout for graphics and compute that work on the
+    /// scene, another for the materials of the world view, and the shapes of the commands. Buffers are bound by address
+    /// and textures picked by number.
     /// </summary>
     internal sealed class IndirectCommands : IDisposable
     {
@@ -96,6 +137,30 @@ namespace CodeWalker.Rendering.Direct3D12
         /// <summary>Part of the pipeline names on disk. Raise it when the root signature changes.</summary>
         private const string Layout = "Indirect 1";
 
+        // root parameters of the material layout
+        public const uint EntitySpace = 2;
+        /// <summary>b0 of the vertex shader.</summary>
+        public const uint VertexScene = 0;
+        /// <summary>b0 of the pixel shader.</summary>
+        public const uint PixelScene = 1;
+        /// <summary>b1.</summary>
+        public const uint ShadowConstants = 2;
+        /// <summary>b2, set by each command.</summary>
+        public const uint MaterialConstants = 3;
+        /// <summary>b3, four numbers that each command brings along.</summary>
+        public const uint EntityConstants = 4;
+        /// <summary>b4.</summary>
+        public const uint PassConstants = 5;
+        public const uint EntityTable = 6;
+        public const uint MaterialTextures = 7;
+        public const uint MaterialSamplers = 8;
+
+        /// <summary>Vertex buffer, index buffer, address of the material, four numbers, and the arguments of an indexed draw.</summary>
+        public const int MaterialDrawStride = 76;
+
+        /// <summary>As above, for the material layout.</summary>
+        internal const string MaterialLayout = "Material 1";
+
         private readonly Device device;
         private readonly D12.ID3D12Device native;
 
@@ -103,6 +168,9 @@ namespace CodeWalker.Rendering.Direct3D12
         public readonly D12.ID3D12CommandSignature Draws;
         /// <summary>One command per call: a current AMD driver runs only the first of several.</summary>
         public readonly D12.ID3D12CommandSignature Dispatches;
+
+        public readonly D12.ID3D12RootSignature MaterialRoot;
+        public readonly D12.ID3D12CommandSignature MaterialDraws;
 
         public IndirectCommands(Device device)
         {
@@ -143,6 +211,50 @@ namespace CodeWalker.Rendering.Direct3D12
                 ByteStride = DispatchStride,
                 IndirectArguments = [new D12.IndirectArgumentDescription { Type = D12.IndirectArgumentType.Dispatch }],
             }, null);
+
+            MaterialRoot = CreateMaterialRoot();
+            MaterialDraws = native.CreateCommandSignature<D12.ID3D12CommandSignature>(new D12.CommandSignatureDescription
+            {
+                ByteStride = MaterialDrawStride,
+                IndirectArguments =
+                [
+                    new D12.IndirectArgumentDescription { Type = D12.IndirectArgumentType.VertexBufferView, VertexBuffer = new() { Slot = 0 } },
+                    new D12.IndirectArgumentDescription { Type = D12.IndirectArgumentType.IndexBufferView },
+                    new D12.IndirectArgumentDescription { Type = D12.IndirectArgumentType.ConstantBufferView, ConstantBufferView = new() { RootParameterIndex = MaterialConstants } },
+                    new D12.IndirectArgumentDescription { Type = D12.IndirectArgumentType.Constant, Constant = new() { RootParameterIndex = EntityConstants, DestOffsetIn32BitValues = 0, Num32BitValuesToSet = 4 } },
+                    new D12.IndirectArgumentDescription { Type = D12.IndirectArgumentType.DrawIndexed },
+                ],
+            }, MaterialRoot);
+        }
+
+        private D12.ID3D12RootSignature CreateMaterialRoot()
+        {
+            var parameters = new D12.RootParameter1[MaterialSamplers + 1];
+            parameters[VertexScene] = Constant(0, D12.ShaderVisibility.Vertex);
+            parameters[PixelScene] = Constant(0, D12.ShaderVisibility.Pixel);
+            parameters[ShadowConstants] = Constant(1, D12.ShaderVisibility.All);
+            parameters[MaterialConstants] = Constant(2, D12.ShaderVisibility.All);
+            parameters[EntityConstants] = new D12.RootParameter1(new D12.RootConstants(3, 0, 4), D12.ShaderVisibility.All);
+            parameters[PassConstants] = Constant(4, D12.ShaderVisibility.All);
+            parameters[EntityTable] = new D12.RootParameter1(D12.RootParameterType.ShaderResourceView, new D12.RootDescriptor1(0, EntitySpace, D12.RootDescriptorFlags.DataVolatile), D12.ShaderVisibility.Vertex);
+            parameters[MaterialTextures] = new D12.RootParameter1(new D12.RootDescriptorTable1(new D12.DescriptorRange1(D12.DescriptorRangeType.ShaderResourceView, uint.MaxValue, 0, TextureSpace, 0,
+                D12.DescriptorRangeFlags.DescriptorsVolatile | D12.DescriptorRangeFlags.DataVolatile)), D12.ShaderVisibility.All);
+            parameters[MaterialSamplers] = new D12.RootParameter1(new D12.RootDescriptorTable1(new D12.DescriptorRange1(D12.DescriptorRangeType.Sampler, RootLayout.Samplers, 0, 0, 0,
+                D12.DescriptorRangeFlags.None)), D12.ShaderVisibility.Pixel);
+            return native.CreateRootSignature(new D12.RootSignatureDescription1(D12.RootSignatureFlags.AllowInputAssemblerInputLayout, parameters,
+                [Tint(0, D12.TextureAddressMode.Clamp), Tint(1, D12.TextureAddressMode.Wrap)]));
+
+            static D12.RootParameter1 Constant(uint register, D12.ShaderVisibility visibility)
+            {
+                return new D12.RootParameter1(D12.RootParameterType.ConstantBufferView, new D12.RootDescriptor1(register, 0, D12.RootDescriptorFlags.DataVolatile), visibility);
+            }
+
+            // for palettes, as in BasicShader and TerrainShader
+            static D12.StaticSamplerDescription Tint(uint register, D12.TextureAddressMode u)
+            {
+                return new D12.StaticSamplerDescription(register, D12.Filter.MinMagMipPoint, u, D12.TextureAddressMode.Wrap, D12.TextureAddressMode.Wrap,
+                    0, 1, D12.ComparisonFunction.Always, D12.StaticBorderColor.OpaqueWhite, 0, float.MaxValue, D12.ShaderVisibility.Vertex, 1);
+            }
         }
 
         /// <summary>Why the GPU cannot pick textures by number, or null if it can.</summary>
@@ -183,7 +295,8 @@ namespace CodeWalker.Rendering.Direct3D12
             return Get(name, library => library.LoadGraphicsPipeline(name, description), () => native.CreateGraphicsPipelineState(description));
         }
 
-        private D12.ID3D12PipelineState Get(string name, Func<D12.ID3D12PipelineLibrary, D12.ID3D12PipelineState> load, Func<D12.ID3D12PipelineState> compile)
+        /// <exception cref="SharpGenException">The driver refused the pipeline.</exception>
+        internal D12.ID3D12PipelineState Get(string name, Func<D12.ID3D12PipelineLibrary, D12.ID3D12PipelineState> load, Func<D12.ID3D12PipelineState> compile)
         {
             try
             {
@@ -198,6 +311,8 @@ namespace CodeWalker.Rendering.Direct3D12
 
         public void Dispose()
         {
+            MaterialDraws.Dispose();
+            MaterialRoot.Dispose();
             Draws.Dispose();
             Dispatches.Dispose();
             Root.Dispose();

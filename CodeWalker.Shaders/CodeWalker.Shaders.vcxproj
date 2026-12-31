@@ -572,6 +572,35 @@
     <FxCompile Include="GpuShadowCommandsCS.hlsl"><ShaderType>Compute</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
     <FxCompile Include="GpuShadowVS.hlsl"><ShaderType>Vertex</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
     <FxCompile Include="GpuShadowPS.hlsl"><ShaderType>Pixel</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuDrawCommandsCS.hlsl"><ShaderType>Compute</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuBasicVS_PNCT.hlsl"><ShaderType>Vertex</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuBasicVS_PNCTT.hlsl"><ShaderType>Vertex</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuBasicVS_PNCTTT.hlsl"><ShaderType>Vertex</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuBasicVS_PNCCT.hlsl"><ShaderType>Vertex</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuBasicVS_PNCCTT.hlsl"><ShaderType>Vertex</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuBasicVS_PNCCTTT.hlsl"><ShaderType>Vertex</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuBasicVS_PNCTX.hlsl"><ShaderType>Vertex</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuBasicVS_PNCCTX.hlsl"><ShaderType>Vertex</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuBasicVS_PNCTTX.hlsl"><ShaderType>Vertex</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuBasicVS_PNCCTTX.hlsl"><ShaderType>Vertex</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuBasicVS_PNCTTTX.hlsl"><ShaderType>Vertex</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuBasicVS_PNCCTTTX.hlsl"><ShaderType>Vertex</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuTreeVS_PNCT.hlsl"><ShaderType>Vertex</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuTreeVS_PNCCT.hlsl"><ShaderType>Vertex</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuTreesLodVS.hlsl"><ShaderType>Vertex</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuTerrainVS_PNCCT.hlsl"><ShaderType>Vertex</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuTerrainVS_PNCCTT.hlsl"><ShaderType>Vertex</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuTerrainVS_PNCCTTX.hlsl"><ShaderType>Vertex</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuTerrainVS_PNCCTTTX.hlsl"><ShaderType>Vertex</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuTerrainVS_PNCCTX.hlsl"><ShaderType>Vertex</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuTerrainVS_PNCTTTX.hlsl"><ShaderType>Vertex</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuTerrainVS_PNCTTX.hlsl"><ShaderType>Vertex</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuBasicPS.hlsl"><ShaderType>Pixel</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuBasicPS_Deferred.hlsl"><ShaderType>Pixel</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuTerrainPS.hlsl"><ShaderType>Pixel</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuTerrainPS_Deferred.hlsl"><ShaderType>Pixel</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuTreesLodPS.hlsl"><ShaderType>Pixel</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuTreesLodPS_Deferred.hlsl"><ShaderType>Pixel</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
     <FxCompile Include="PPFinalPassPS.hlsl">
       <ShaderType Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Pixel</ShaderType>
       <ShaderType Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Pixel</ShaderType>
@@ -850,7 +879,9 @@
     <None Include="LightPS.hlsli" />
     <None Include="Quaternion.hlsli" />
     <None Include="Shadowmap.hlsli" />
+    <None Include="GpuDraw.hlsli" />
     <None Include="GpuScene.hlsli" />
+    <None Include="GpuSceneRows.hlsli" />
     <None Include="Skydome.hlsli" />
     <None Include="TerrainPS.hlsli" />
     <None Include="TerrainVS.hlsli" />

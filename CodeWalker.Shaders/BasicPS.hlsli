@@ -1,5 +1,6 @@
 #include "Shadowmap.hlsli"
 
+#ifndef GPU_SCENE
 Texture2D<float4> Colourmap : register(t0);
 Texture2D<float4> Bumpmap : register(t2);
 Texture2D<float4> Specmap : register(t3);
@@ -8,6 +9,7 @@ Texture2D<float4> Colourmap2 : register(t5);
 Texture2D<float4> TintPalette : register(t6);
 Texture2D<float4> Heightmap : register(t7);
 Texture2D<float4> HairNoise : register(t8);
+#endif
 SamplerState TextureSS : register(s0);
 
 
@@ -55,7 +57,31 @@ cbuffer PSGeomVars : register(b2)
     float4 HairNoiseUV;
     float4 TintPaletteParams; // palette row, weapon material flag, secondary exponent, unused
     float4 WeaponSpecularColour; // RGB colour and secondary intensity
+#ifdef GPU_SCENE
+    MATERIAL_SHARED
+#endif
 }
+#ifdef GPU_SCENE
+#define Colourmap Textures[PixelTextures[0].x]
+#define Bumpmap Textures[PixelTextures[0].z]
+#define Specmap Textures[PixelTextures[0].w]
+#define Detailmap Textures[PixelTextures[1].x]
+#define Colourmap2 Textures[PixelTextures[1].y]
+#define TintPalette Textures[PixelTextures[1].z]
+#define Heightmap Textures[PixelTextures[1].w]
+#define HairNoise Textures[PixelTextures[2].x]
+// these two are the entity's as well
+float4 GetInteriorFlags()
+{
+    return InteriorFlags * GetInterior();
+}
+float4 GetTintPaletteParams()
+{
+    return float4(GetTintRow(TintHeight), TintPaletteParams.yzw);
+}
+#define InteriorFlags GetInteriorFlags()
+#define TintPaletteParams GetTintPaletteParams()
+#endif
 
 
 struct VS_OUTPUT
@@ -119,13 +145,13 @@ void SampleBasicMaterial(VS_OUTPUT input, float2 texcoord, out float3 normal,
     out MaterialSpecular material, out float normalAlpha)
 {
     float4 normalSample = float4(0, 0, 0, 1);
-    if (EnableNormalMap || (SpecOnly == 1 && EnableSpecMap == 0))
+    if (EnableNormalMap)
     {
         normalSample = Bumpmap.Sample(TextureSS, texcoord);
     }
 
     float4 specularSample = float4(0, 0, 0, 1);
-    if (EnableSpecMap || EnableDetailMap)
+    if (EnableSpecMap)
     {
         specularSample = Specmap.Sample(TextureSS, texcoord);
     }

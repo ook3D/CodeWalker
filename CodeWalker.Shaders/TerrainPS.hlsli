@@ -1,5 +1,6 @@
 #include "Shadowmap.hlsli"
 
+#ifndef GPU_SCENE
 Texture2D<float4> Colourmap0 : register(t0);
 Texture2D<float4> Colourmap1 : register(t2);
 Texture2D<float4> Colourmap2 : register(t3);
@@ -15,6 +16,7 @@ Texture2D<float4> Heightmap0 : register(t12);
 Texture2D<float4> Heightmap1 : register(t13);
 Texture2D<float4> Heightmap2 : register(t14);
 Texture2D<float4> Heightmap3 : register(t15);
+#endif
 SamplerState TextureSS : register(s0);
 
 
@@ -42,7 +44,28 @@ cbuffer PSEntityVars : register(b2)
     uint EnableHeightMap;
     float4 heightScale; // x=layer0, y=layer1, z=layer2, w=layer3
     float4 heightBias;  // x=layer0, y=layer1, z=layer2, w=layer3
+#ifdef GPU_SCENE
+    float4 PixelPad[10];
+    MATERIAL_SHARED
+#endif
 }
+#ifdef GPU_SCENE
+#define Colourmap0 Textures[PixelTextures[0].x]
+#define Colourmap1 Textures[PixelTextures[0].z]
+#define Colourmap2 Textures[PixelTextures[0].w]
+#define Colourmap3 Textures[PixelTextures[1].x]
+#define Colourmap4 Textures[PixelTextures[1].y]
+#define Colourmask Textures[PixelTextures[1].z]
+#define Normalmap0 Textures[PixelTextures[1].w]
+#define Normalmap1 Textures[PixelTextures[2].x]
+#define Normalmap2 Textures[PixelTextures[2].y]
+#define Normalmap3 Textures[PixelTextures[2].z]
+#define Normalmap4 Textures[PixelTextures[2].w]
+#define Heightmap0 Textures[PixelTextures[3].x]
+#define Heightmap1 Textures[PixelTextures[3].y]
+#define Heightmap2 Textures[PixelTextures[3].z]
+#define Heightmap3 Textures[PixelTextures[3].w]
+#endif
 
 
 struct VS_OUTPUT

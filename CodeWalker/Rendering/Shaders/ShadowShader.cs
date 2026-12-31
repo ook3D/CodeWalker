@@ -75,6 +75,8 @@ namespace CodeWalker.Rendering
 
         Matrix3_s[] defaultBoneMatrices;
         bool defaultBoneMatricesBound = false;
+        bool geometryBonesBound = false;
+        RenderableModel? boneModel; //the bones to go back to after a geometry with its own
 
 
         private Dictionary<VertexType, InputLayout> layouts = new Dictionary<VertexType, InputLayout>();
@@ -250,19 +252,15 @@ namespace CodeWalker.Rendering
 
         public override void SetModelVars(DeviceContext context, RenderableModel model)
         {
-            if ((model.Owner?.Skeleton?.BoneTransforms != null) && (model.Owner.Skeleton.BoneTransforms.Length > 0))
-            {
-                SetBoneMatrices(context, model.Owner.Skeleton.BoneTransforms);
-                defaultBoneMatricesBound = false;
-            }
-            else if (!defaultBoneMatricesBound)
-            {
-                SetBoneMatrices(context, defaultBoneMatrices);
-                defaultBoneMatricesBound = true;
-            }
+            boneModel = model;
+            SetModelBones(context, model);
             if (model.Owner?.Cloth?.Vertices != null)
             {
                 SetClothVertices(context, model.Owner.Cloth.Vertices);
+            }
+            else
+            {
+                context.VertexShader.SetConstantBuffer(8, null); //not the last model's cloth
             }
 
             if (!model.UseTransform) return;
@@ -287,6 +285,11 @@ namespace CodeWalker.Rendering
             {
                 SetBoneMatrices(context, geom.BoneTransforms);
                 defaultBoneMatricesBound = false;
+                geometryBonesBound = true;
+            }
+            else if (geometryBonesBound) //by the geometry before this one
+            {
+                SetModelBones(context, boneModel);
             }
 
         }
@@ -402,6 +405,25 @@ namespace CodeWalker.Rendering
                     geom.TreeAlphaScale, geom.TreeAlphaTest),
                 WindOverrideParams = geom.WindOverrideParams,
             };
+        }
+
+        private void SetModelBones(DeviceContext context, RenderableModel? model)
+        {
+            geometryBonesBound = false;
+            if (model?.Owner?.Skeleton?.BoneTransforms is { Length: > 0 } bones)
+            {
+                SetBoneMatrices(context, bones);
+                defaultBoneMatricesBound = false;
+            }
+            else if (!defaultBoneMatricesBound)
+            {
+                SetBoneMatrices(context, defaultBoneMatrices);
+                defaultBoneMatricesBound = true;
+            }
+            else
+            {
+                BoneMatrices.SetVSCBuffer(context, 7); //another shader may have bound its own
+            }
         }
 
         public void SetBoneMatrices(DeviceContext context, Matrix3_s[] matrices)
