@@ -155,9 +155,9 @@ The LOD walk becomes four short compute passes with the same result as `GetEntit
 
 Then flags (hidden, script-only, hour, proxies, maximum LOD), then the frustum for the camera and each cascade test for shadows.
 
-Occlusion uses two rounds: draw what was visible last frame, build the depth pyramid, test the rest against it, draw what appeared.
-Nothing pops in late. Depth is reversed (`ShaderManager.cs:254`), so the pyramid keeps the smallest value, taken over all samples
-when 4x MSAA is on.
+Occlusion draws the depth of what was visible last frame into a target of its own, builds a depth pyramid from that, tests everything
+against it and then draws one list, see the stage 5 plan. Nothing pops in late. Depth is reversed (`ShaderManager.cs:254`), so the
+pyramid keeps the smallest value, taken over all samples when 4x MSAA is on.
 
 ### Drawing
 
@@ -223,7 +223,7 @@ happens is drawn on the old path, so nothing goes missing.
 | 2 | **Shadows.** Scene tables; the CPU still picks entities and sends one bit each; the GPU culls per cascade and draws | new `GpuScene/`, `RenderableCache.cs`, `ShaderManager.cs`, `ShadowShader.cs`, new cull and shadow shaders | cascade lists against the CPU test; slot reuse; edits | removes the largest CPU cost |
 | 3 | **Solid geometry.** G-buffer passes in this order: basic, cutout, trees, terrain, decals, alpha and glass; one commit per family | `BasicShader.cs`, `TerrainShader.cs`, `TreesLodShader.cs`, `Renderer.cs`, their HLSL | material rows against the constants set today; small pictures, old against new path | no per-draw work for normal meshes |
 | 4 | **Culling and LOD on the GPU.** Entity table drives everything; readback feeds the caches | `Renderer.cs` (`RenderWorld`, `RenderLodManager`), `GpuScene/`, `WorldForm.cs` (picking), LOD shaders | entity lists against `RenderLodManager` | the CPU no longer walks all entities, only the special ones |
-| 5 | **Occlusion.** Depth pyramid, two rounds | `DeferredScene.cs`, `GpuScene/`, new shaders | nothing visible may be culled | less GPU work in streets and interiors |
+| 5 | **Occlusion.** Depth pyramid from the depth of last frame's visible meshes | `GpuScene/`, `ShaderManager.cs`, new shaders | nothing visible may be culled | less GPU work in streets and interiors |
 | 6 | **Grass and lights.** Cull per instance and per light; one bit for the HD/LOD swap | `Renderable.cs`, `DeferredScene.cs`, grass and light shaders | instance and light lists against the CPU | less GPU work in vegetation and at night |
 | 7 | **Correct shadow casters.** Off-screen objects cast shadows (decision 3) | cull shader, `Shadowmap.cs` | caster behind the camera shades a point in view | the picture changes on purpose |
 | 8 | **Clean-up.** Remove the old world drawing path, once the owner says the new one works for them | `ShaderManager.cs`, `Renderer.cs` | whole test suite | one world path; the viewer path stays |
@@ -456,6 +456,92 @@ Follows the plan above. What is worth knowing, and what came out differently:
 - **The map view** still has one loop over the entities on the CPU, in `RenderWorldAdjustMapViewCamera`. It was left as it is.
 - **A fault that was already there** came up in the tests: ordinary constants could lie at the very end of an upload page, where the
   software device reads past them. Each page has 64 KB behind it now.
+
+### Stage 5 plan
+
+Written 2026-12-31 from the code at db2e026, before any product code.
+
+**1. Order: a depth pass of its own, no two rounds.** After the GPU has listed the meshes of the frame, and before it sorts them:
+
+1. *Occluders*: those of this frame's meshes that were visible in the last frame and are fit for it (point 2) get draw commands.
+2. They are drawn without a pixel shader into a depth target of their own, with this frame's camera and transforms, the vertex shaders,
+   raster state, size, sample count and viewport of the main pass.
+3. A compute shader builds the pyramid: the smallest (farthest) depth of every 4x4 pixels over all samples, then of 2x2 of these, and
+   so on.
+4. The box of every listed mesh is tested. A hidden one loses its key, so the sort leaves it out. What was visible is noted for the next frame.
+5. Sort, commands and all passes stay those of stage 4.
+
+What is left keeps its order, so what wins on coplanar surfaces cannot change. Two rounds would draw a surface first or last
+depending on whether it was visible one frame ago, and would split decals and glass from what they lie on. *Why it is safe:* every
+occluder is in the list of the main pass too, so the final depth is at least as near as the occlusion depth at every sample, and
+what is strictly behind that everywhere cannot show. An old list of visible meshes only means fewer or useless occluders.
+
+*Cost:* the vertices of the occluders a second time, their depth, about 12 small dispatches, and a depth target (33 MB at 1080p with
+4x MSAA). An occluder has to cover at least 1/1000 of the view and two pixels per triangle, and there are at most 4096 per vertex
+shader, so the work is bounded by the size of the view and not by the world. Estimate: 0.1-0.2 ms on the RTX 5080 at 1080p. It saves
+vertices, pixels and overdraw of all that is behind walls; terrain is drawn first today, so all of it that a building covers is shaded
+for nothing. In open country little is hidden and it may cost slightly more than it saves. Not measured.
+
+**2. Occluders.** Normal meshes in the opaque bucket (0) of the families Basic and Terrain, without wind. They are drawn with back-face
+culling and an alpha of exactly 1 and never drop a pixel. Terrain takes its alpha from its colour textures, so it counts only if all
+of these are solid, which the loader finds out from the compressed blocks. Not used: cutouts, trees, cloth, decals, alpha, glass,
+anything with wind, bones, cloth simulation or animation, and what is drawn by the CPU.
+
+*Order and blending:* a mesh H that is drawn before a half transparent X in front of it shines through X today, even if a wall drawn later
+stands between them. All occluders come first in the frame, before everything half transparent, except terrain with holes in its
+alpha. While such terrain is loaded, terrain is not tested. So the picture is the same there as well.
+
+Occlusion rests in wireframe and in all render modes but the normal one.
+
+**3. The test.** The loader computes a box from the actual vertices of each mesh, so wrong bounds in a file do not matter. If an index
+points past the vertices or a number is not finite, the mesh is never hidden. The eight corners take the way of the vertex shader
+(part transform, scale, orientation, position minus camera, the same jittered matrix). A corner behind or before the near plane:
+visible. The rectangle is widened by a pixel on each side, clipped to the viewport, and looked up in the finest level where it
+covers at most 4x4 cells. Cells at the right and lower edge cover what is there. Hidden means that the nearest corner, moved nearer by a
+rounding margin, is still strictly behind the farthest depth. Coplanar is visible. The same formula holds for orthographic and map
+view. Wind: the box grows by the most that the formula in the vertex shader can move a vertex (Basic and trees). Tree billboards turn
+with the camera and are never hidden. Grass is not in the world tables. What is wholly outside of the view is dropped as well.
+
+**4. What does not depend on it.** LOD, parents standing in for children, needed models, eviction and shadows work from the states and
+the list before the test. Picking and box select ask the CPU (stage 4). Special entities stay on the CPU, neither occluders nor
+tested.
+
+**5. Changes.** The visible bits are one word per entity slot, a bit per mesh number modulo 32. After a teleport, a cut, an edit, or a
+reused slot they are wrong at worst, which costs speed for a frame. The first frame has no occluders and hides nothing. The depth
+target follows the size and the sample count of the main one. Each window has its own. A lost device takes them with the scene. Any
+failure goes the way of stage 4: the CPU takes over.
+
+**6. Counts.** Meshes drawn are counted after the test, so the status shows what is really drawn, without hidden meshes.
+
+### Stage 5 as built
+
+Follows the plan above. What is worth knowing:
+
+- **Files.** `GpuWorldOcclusion.cs`, `VertexBounds.cs`, `TextureFormats.IsSolid`; the shaders `GpuWorldOccludersCS`, `GpuWorldDepthCS`,
+  `GpuWorldDepthMSCS`, `GpuWorldPyramidCS` and `GpuWorldOcclusionCS`, with `GpuOcclusion.hlsli` and `GpuWorldDepth.hlsli`. No shader that
+  existed before has changed, and the layouts for draws have not either. The layout for compute shaders got a table of textures at its end.
+- **Never hidden:** distant trees that turn to the camera (`trees_lod2`), meshes with an index past their vertices or a position that is
+  not a number, whatever reaches the plane of the camera, everything that the CPU draws (skeletons, animated and selected objects, cloth,
+  cables, hair, props of a cutscene), and grass. All else can be hidden, also decals, glass and trees in the wind.
+- **Nothing hides behind** cutouts, trees, decals, alpha, glass, anything outside of bucket 0, anything in the wind, terrain with holes in the
+  alpha of a colour texture or with one that is not known to be solid (such as BC7 and uncompressed ones), what the CPU draws, and what covers
+  less than 1/1000 of the view or two pixels per triangle.
+- **Terrain is not tested while terrain with holes in its alpha is loaded**, anywhere, or while the CPU draws terrain. That is the one case in
+  which something would have shone through. If the ground textures of the game turn out to have such an alpha, terrain is never
+  hidden and hides nothing. This costs speed only. It cannot be seen in the tests, which use no game files.
+- **What is out of the view** although its entity reaches into it is dropped as well, also in the first frame.
+- **The first frame** after a start, a jump or a resize draws more. It is never wrong, so nothing waits for the depth of an older frame.
+- **Counts.** The number of meshes in the status is that of the meshes drawn. As before it is some frames old.
+- **Memory.** 48 bytes per mesh, 4 bytes per entity, 1.4 MB for commands, and 4 bytes per sample of the view for the depth.
+- **The margin for rounding** is 1e-5 of the depth. Something that is behind a wall by less than that part of its distance is drawn.
+- **Known, and older than this stage:** the views without perspective (front, side) only show entities that touch the middle axis of
+  the view, on both paths, because `Frustum.ContainsAABBNoClip` leaves out the distance of its planes. The map view is not affected.
+
+*Tests* (`GpuOcclusionTests.cs`): each frame is drawn as the program does and once more with all that is hidden; colours, all G-buffers and
+depth have to be the same to the last bit, and so do shadows and the models that are asked for. For each mesh the decision of the GPU is
+compared with one worked out on the CPU from the samples of the depth, and the pyramid has to be exactly the same. Moving meshes have to stay
+in the box that the test assumes. The older tests that compare whole worlds with the CPU path run with occlusion on, half of the
+random ones with it off, so that every single mesh is still compared.
 
 ## Checking without captures or speed runs
 

@@ -179,6 +179,7 @@ public sealed class GpuWorkTests(ITestOutputHelper output)
         twins.FindAll();
         twins.Compare("Before.", false);
         var world = twins.New.Rig.Choice!;
+        world.DrawsHidden = true;
         world.HoldsResults = true;
         var words = IndirectCommands.MaterialDrawStride / 4;
         var before = test.Read<uint>(world.Commands!, 1000 * words);

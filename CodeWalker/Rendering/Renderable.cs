@@ -909,6 +909,8 @@ namespace CodeWalker.Rendering
         public int VertexStride { get; set; }
         public int VertexCount { get; set; }
         public int IndexCount { get; set; }
+        /// <summary>Of the vertices that were loaded, if these are in a known place.</summary>
+        internal VertexBounds? Bounds { get; set; }
         public uint VertexDataSize { get; set; }
         public uint IndexDataSize { get; set; }
         public uint TotalDataSize { get; set; }
@@ -1340,6 +1342,7 @@ namespace CodeWalker.Rendering
         {
 
             if (DrawableGeom?.VertexData?.Data is not { Length: > 0 } vertexBytes) return;
+            Bounds = VertexBounds.Get(vertexBytes, VertexStride, DrawableGeom.IndexBuffer?.Indices, VertexType is VertexType.PNCH2 or VertexType.PCCH2H4);
             VertexBuffer = Buffer.Create(device, BindFlags.VertexBuffer, vertexBytes);
 
             //object v = DrawableGeom.VertexData.Vertices;
@@ -1496,6 +1499,8 @@ namespace CodeWalker.Rendering
         public string Name { get; private set; } = string.Empty;
         public Texture2D? Texture2D { get; set; }
         public ShaderResourceView? ShaderResourceView { get; set; }
+        /// <summary>Nothing of it is transparent, as far as that is known.</summary>
+        internal bool IsSolid { get; set; }
 
         // The models that the GPU scene draws with this, with the number of places where they do. The content thread loads
         // textures, and nobody looks at each model in each frame to find out.
@@ -1627,6 +1632,7 @@ namespace CodeWalker.Rendering
                         {
                             //Texture2D = new Texture2D(device, desc, new[] { box }); //single mip
                             Texture2D = new Texture2D(device, desc, boxes.ToArray()); //multiple mips
+                            IsSolid = TextureFormats.IsSolid(format, Key.Data.FullData.AsSpan(0, offset)); //whoever sees the view may ask
                             ShaderResourceView = new ShaderResourceView(device, Texture2D);
                         }
                         catch //(Exception ex)

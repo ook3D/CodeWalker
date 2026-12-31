@@ -667,18 +667,7 @@ namespace CodeWalker.Rendering
             FrameBenchmark.GpuLap(context, GpuPhase.Shadow);
 
 
-            if (DefScene != null)
-            {
-                DefScene.SetGBuffers(context);
-            }
-            else if (HDR != null)
-            {
-                HDR.SetPrimary(context);
-            }
-            else
-            {
-                DXMan.SetDefaultRenderTarget(context, encodeLinearColour: true);
-            }
+            SetSceneTargets(context);
 
             for (int i = 0; i < RenderBuckets.Count; i++) //"solid" objects pass
             {
@@ -1081,6 +1070,47 @@ namespace CodeWalker.Rendering
             }
         }
 
+        /// <summary>Binds what the world is drawn to.</summary>
+        private void SetSceneTargets(DeviceContext context)
+        {
+            if (DefScene != null)
+            {
+                DefScene.SetGBuffers(context);
+            }
+            else if (HDR != null)
+            {
+                HDR.SetPrimary(context);
+            }
+            else
+            {
+                DXMan.SetDefaultRenderTarget(context, encodeLinearColour: true);
+            }
+        }
+
+        /// <summary>For the depth of what other things may be hidden behind, drawn as in the pass for solid objects.</summary>
+        internal void SetOccluderTarget(DeviceContext context, DepthStencilView depth)
+        {
+            context.OutputMerger.SetRenderTargets(depth, (RenderTargetView?)null);
+            context.OutputMerger.BlendState = bsDefault;
+            context.OutputMerger.DepthStencilState = dsEnabled;
+            context.Rasterizer.State = rsSolid;
+        }
+
+        /// <summary>What of the view decides which meshes are hidden, or null if all are drawn.</summary>
+        private OcclusionView? GetOcclusionView()
+        {
+            if (wireframe || (RenderMode != WorldRenderMode.Default))
+            {
+                return null; //something may be seen through what is in front of it
+            }
+            var terrain = false; //that the CPU draws first, and of which nobody knows whether it is solid
+            foreach (var batch in EnsureRenderBucket(0).Batches.Values)
+            {
+                terrain |= (batch.Count > 0) && (ShaderRenderBucket.GetFamily(batch.Key.ShaderFile.Hash, 0) == ShaderFamily.Terrain);
+            }
+            return new OcclusionView(Camera, Basic.WindVector, terrain);
+        }
+
         private void ChooseWorld(DeviceContext context)
         {
             if (GpuScene?.World is not { IsPicking: true } world)
@@ -1093,7 +1123,8 @@ namespace CodeWalker.Rendering
                 GpuScene.UpdateReported();
                 if ((world.Division == division) && world.BuildLists(RenderBuckets))
                 {
-                    world.Choose(context);
+                    SetSceneTargets(context); //tells how large the picture is
+                    world.Choose(context, GetOcclusionView());
                     GeometryCount += world.DrawnMeshes;
                 }
                 else

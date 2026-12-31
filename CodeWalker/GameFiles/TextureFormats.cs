@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 using CodeWalker.Rendering.Direct3D12;
@@ -33,6 +34,43 @@ namespace CodeWalker.GameFiles
                 case TextureFormat.D3DFMT_X8R8G8B8: format = Format.B8G8R8X8_UNorm; break;
             }
             return format;
+        }
+
+        /// <summary>Whether nothing of a texture is transparent. False also stands for not known.</summary>
+        /// <param name="data">All levels.</param>
+        public static bool IsSolid(Format format, ReadOnlySpan<byte> data)
+        {
+            switch (format)
+            {
+                case Format.BC1_UNorm:
+                    foreach (var block in MemoryMarshal.Cast<byte, ulong>(data))
+                    {
+                        var choices = (uint)(block >> 32);
+                        // with the colours in this order the last of the four choices is a hole
+                        if ((ushort)block <= (ushort)(block >> 16) && (choices & (choices >> 1) & 0x55555555) != 0)
+                        {
+                            return false;
+                        }
+                    }
+                    return true;
+                case Format.BC3_UNorm:
+                    var blocks = MemoryMarshal.Cast<byte, ulong>(data);
+                    for (var i = 0; i < blocks.Length; i += 2)
+                    {
+                        if ((byte)blocks[i] != 255 || (blocks[i] >> 16) != 0) // the first of two values, and all choose it
+                        {
+                            return false;
+                        }
+                    }
+                    return true;
+                case Format.BC4_UNorm:
+                case Format.BC5_UNorm:
+                case Format.R8_UNorm:
+                case Format.B8G8R8X8_UNorm:
+                    return true;
+                default:
+                    return false;
+            }
         }
 
         public static int ByteSize(TextureFormat fmt)

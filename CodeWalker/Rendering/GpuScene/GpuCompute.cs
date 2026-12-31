@@ -21,6 +21,9 @@ namespace CodeWalker.Rendering
             this.context = context;
         }
 
+        /// <summary>For draws in between. They can be followed by further shaders.</summary>
+        public D12.ID3D12GraphicsCommandList List => list ?? throw new InvalidOperationException("Nothing was begun.");
+
         /// <summary>As <see cref="Begin"/>, for a list that somebody else has opened and closes.</summary>
         public void Continue(DeviceContext context, D12.ID3D12GraphicsCommandList list)
         {
@@ -48,6 +51,12 @@ namespace CodeWalker.Rendering
         public void SetFrame(ulong address)
         {
             list!.SetComputeRootConstantBufferView(IndirectCommands.FrameConstants, address);
+        }
+
+        /// <summary>Lets the shaders pick textures by their numbers.</summary>
+        public void SetTextures()
+        {
+            list!.SetComputeRootDescriptorTable(IndirectCommands.ComputeTextures, context!.TextureTable);
         }
 
         /// <summary>A resource of the CPU, which has to be at a register that <see cref="Run"/> gets null for.</summary>

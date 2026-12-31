@@ -1,3 +1,4 @@
+using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using SharpDX;
@@ -108,6 +109,63 @@ namespace CodeWalker.Rendering
         public ulong Materials;
         public int MaterialSize;
         public int MeshCount;
+    }
+
+    [Flags]
+    internal enum BoundsFlags : uint
+    {
+        /// <summary>Always drawn.</summary>
+        Unknown = 1,
+        /// <summary>Fills all that it covers with a colour of its own, so that what is behind it cannot be seen.</summary>
+        Occluder = 2,
+        Terrain = 4,
+        /// <summary>Terrain that something may shine through. Of no interest to the GPU.</summary>
+        Translucent = 8,
+    }
+
+    /// <summary>Where the vertices of a mesh are, as declared in GpuOcclusion.hlsli. Has the same row number as the mesh.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct BoundsRow
+    {
+        public Vector3 Centre;
+        public BoundsFlags Flags;
+        public Vector3 Extent;
+        /// <summary>How far the leaves of a tree move at most.</summary>
+        public float Flutter;
+        /// <summary>For the wind: two factors for each vertex, and for trees how much they bend with it and how far at most.</summary>
+        public Vector4 Wind;
+    }
+
+    /// <summary>Constants of the occlusion shaders.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct OcclusionRow
+    {
+        public Matrix ViewProj;
+        public Vector3 CameraPosition;
+        public float DepthMargin;
+        public Vector4 WindVector;
+        public Vector2 ViewSize;
+        public int LevelCount;
+        public uint KeepsTerrain;
+        public ulong Materials;
+        public int MaterialSize;
+        public int MeshCount;
+        public int TotalPlace;
+        public int ListCount;
+        public int NodeCount;
+        public int OccluderCapacity;
+        public float MinimumArea;
+        public Int3 Pad;
+    }
+
+    /// <summary>A level of the depth pyramid.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct DepthLevelRow
+    {
+        public int First;
+        public int Width;
+        public int Height;
+        public int Pad;
     }
 
     /// <summary>What GpuWorldShadowCullCS needs to know of what was picked.</summary>

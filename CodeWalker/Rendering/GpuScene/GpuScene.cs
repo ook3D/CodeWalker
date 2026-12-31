@@ -85,8 +85,10 @@ namespace CodeWalker.Rendering
         public GpuShape? Shape;
         public VertexSlots Vertices;
         public bool IsDecal;
+        public ShaderFamily Family;
         public GeometryTextures Textures;
         public MaterialConstants Constants;
+        public BoundsRow Bounds;
         /// <summary>The batch that the geometry was last added to, or belongs to as a part.</summary>
         public ShaderBatch? Batch;
         /// <summary>Among the parts of its model.</summary>
@@ -172,7 +174,7 @@ namespace CodeWalker.Rendering
         internal const int MaximumEntities = 1 << 20;
         private const int MaximumItems = 1 << 22; // 65535 groups of 64 are the most that one dispatch can do
         private const int MaximumMeshes = 1 << 18;
-        private const int MaximumConstants = 4096 * 16;
+        internal const int MaximumConstants = 4096 * 16;
         private const int GroupCounters = MaximumCascades * MaximumGroups;
         private const uint EmptyRow = ItemRow.None;
 
@@ -185,6 +187,7 @@ namespace CodeWalker.Rendering
         private readonly SceneTable<MaterialRow> materials;
         private readonly SceneTable<EntityDrawRow> entityDraws;
         private readonly SceneTable<MaterialConstants> constants;
+        private readonly SceneTable<BoundsRow> bounds;
         private readonly RangeAllocator instanceRanges = new();
         private readonly Dictionary<ShaderResourceView, (int Slot, int Users)> textures = [];
         private readonly HashSet<GpuModel> models = [];
@@ -235,11 +238,15 @@ namespace CodeWalker.Rendering
         internal SceneTable<MaterialRow> Materials => materials;
         internal SceneTable<EntityDrawRow> EntityDraws => entityDraws;
         internal SceneTable<MaterialConstants> MaterialConstants => constants;
+        internal SceneTable<BoundsRow> MeshBounds => bounds;
+        internal InputLayoutCore VertexLayout => vertices;
+        /// <summary>Meshes of terrain that something may shine through.</summary>
+        internal int TranslucentTerrain { get; private set; }
         internal Buffer? VisibleInstances => visible;
         internal Buffer? GroupCounts => groupCounts;
         internal Buffer? Commands => commands;
 
-        public long MemoryUse => entities.MemoryUse + items.MemoryUse + meshes.MemoryUse + materials.MemoryUse + entityDraws.MemoryUse + constants.MemoryUse
+        public long MemoryUse => entities.MemoryUse + items.MemoryUse + meshes.MemoryUse + materials.MemoryUse + entityDraws.MemoryUse + constants.MemoryUse + bounds.MemoryUse
             + (World?.MemoryUse ?? 0) + SizeOf(counts) + SizeOf(visible) + SizeOf(commands) + SizeOf(groupCounts) + SizeOf(drawCommands);
 
         /// <param name="shaders">Have the settings of the view, and turn materials into constants.</param>
@@ -259,6 +266,7 @@ namespace CodeWalker.Rendering
             materials = new SceneTable<MaterialRow>(device, capacity, MaximumMeshes, meshes.Slots);
             entityDraws = new SceneTable<EntityDrawRow>(device, capacity, MaximumEntities, entities.Slots);
             constants = new SceneTable<MaterialConstants>(device, capacity, MaximumMeshes, meshes.Slots);
+            bounds = new SceneTable<BoundsRow>(device, capacity, MaximumMeshes, meshes.Slots);
             nextItem = new int[items.Capacity];
             results = new ReadbackRing(device, 2 * sizeof(uint));
         }
@@ -679,6 +687,7 @@ namespace CodeWalker.Rendering
                 meshes.Set(mesh.Slot, row);
                 materials.Set(mesh.Slot, material);
                 constants.Set(mesh.Slot, mesh.Constants);
+                bounds.Set(mesh.Slot, UpdateBounds(mesh));
                 return true;
             }
 
@@ -694,6 +703,7 @@ namespace CodeWalker.Rendering
             }
             materials.Place(mesh.Slot, material);
             constants.Place(mesh.Slot, mesh.Constants);
+            bounds.Place(mesh.Slot, UpdateBounds(mesh));
             SetOwner(ref meshOwners, mesh.Slot, mesh);
             model.Meshes[index] = mesh;
             model.MeshCount++;
@@ -723,8 +733,95 @@ namespace CodeWalker.Rendering
             {
                 mesh.Shape = GpuShape.Get(family, mesh.Type);
                 mesh.Vertices = mesh.Shape == null ? default : VertexSlots.Get(mesh.Type);
+                mesh.Family = family;
                 mesh.IsDecal = family is ShaderFamily.Decal or ShaderFamily.Alpha or ShaderFamily.Glass;
             }
+        }
+
+        // Where the vertices can be, and whether anything behind them can be seen.
+        private BoundsRow UpdateBounds(GpuMesh mesh)
+        {
+            BoundsRow row = default;
+            var shape = mesh.Shape;
+            var solid = IsSolid(mesh);
+            if (mesh.Geometry.Bounds is { } box && shape != null && shape.Material != GpuMaterial.TreesLod) // which turn to the camera
+            {
+                row.Centre = (box.Min + box.Max) * 0.5f;
+                row.Extent = (box.Max - box.Min) * 0.5f;
+                row.Extent += (new Vector3(Math.Abs(row.Centre.X), Math.Abs(row.Centre.Y), Math.Abs(row.Centre.Z)) + row.Extent) * 1e-5f; // for the rounding
+                var moves = false;
+                if (shape.Material == GpuMaterial.Basic && mesh.Constants.BasicVertex.EnableWind != 0)
+                {
+                    moves = true;
+                    var factors = mesh.Constants.BasicVertex.WindOverrideParams;
+                    row.Wind = new Vector4(Math.Abs(factors.X), Math.Abs(factors.Y), 0, 0);
+                }
+                else if (shape.Material == GpuMaterial.Trees && mesh.Constants.TreeVertex.EnableWind != 0)
+                {
+                    moves = true;
+                    // as in TreeVS.hlsli, where the weights of the four winds add up to 9 at most without their signs
+                    var stiffness = 1 - Math.Clamp(0.3f * mesh.Constants.TreeGlobalParams.Z, 0, 1);
+                    var wind = mesh.Constants.TreeWindParams.X > 0 ? mesh.Constants.TreeWindParams.X : 1;
+                    var scale = 5 * Math.Max(Math.Abs(mesh.Constants.TreeGlobalParams.X), Math.Abs(mesh.Constants.TreeGlobalParams.Y));
+                    row.Wind = new Vector4(0, 0, 9 * scale * wind * stiffness, 1.5f * stiffness);
+                    var part = mesh.Row.HasTransform != 0 ? MathF.Sqrt(Square(mesh.Row.Column1) + Square(mesh.Row.Column2) + Square(mesh.Row.Column3)) : 1;
+                    row.Flutter = 0.051f * box.Normal * part;
+                }
+                var numbers = (ReadOnlySpan<float>)[row.Centre.X, row.Centre.Y, row.Centre.Z, row.Extent.X, row.Extent.Y, row.Extent.Z, row.Flutter, row.Wind.X, row.Wind.Y, row.Wind.Z, row.Wind.W];
+                foreach (var number in numbers)
+                {
+                    if (!float.IsFinite(number))
+                    {
+                        row = new BoundsRow { Flags = BoundsFlags.Unknown };
+                        break;
+                    }
+                }
+                // All in the first bucket is drawn before anything transparent. Its alpha does not count, but for terrain.
+                if (!moves && mesh.Bucket == 0 && row.Flags == 0 && (mesh.Family == ShaderFamily.Terrain ? solid
+                    : mesh.Family == ShaderFamily.Basic && mesh.Constants.Basic.AlphaMode == 3 && mesh.Constants.Basic.IsDecal == 0))
+                {
+                    row.Flags = BoundsFlags.Occluder;
+                }
+            }
+            else
+            {
+                row.Flags = BoundsFlags.Unknown;
+            }
+            if (shape is { Material: GpuMaterial.Terrain })
+            {
+                row.Flags |= BoundsFlags.Terrain;
+                if (mesh.Bucket == 0 && !solid)
+                {
+                    row.Flags |= BoundsFlags.Translucent;
+                }
+            }
+            CountTranslucent(mesh.Bounds, -1);
+            CountTranslucent(row, 1);
+            mesh.Bounds = row;
+            return row;
+
+            static float Square(Vector4 column) => (column.X * column.X) + (column.Y * column.Y) + (column.Z * column.Z);
+        }
+
+        private void CountTranslucent(in BoundsRow row, int change)
+        {
+            if ((row.Flags & BoundsFlags.Translucent) != 0)
+            {
+                TranslucentTerrain += change;
+            }
+        }
+
+        // The alpha of terrain comes from the textures of its four layers. One that is not there counts as solid.
+        private static bool IsSolid(GpuMesh mesh)
+        {
+            for (var i = 2; i <= 5; i++)
+            {
+                if (mesh.Textures[i] is { } view && !Array.Exists(mesh.Seen, seen => seen.View == view && seen.Texture!.IsSolid))
+                {
+                    return false;
+                }
+            }
+            return true;
         }
 
         private bool UpdateShadow(GpuMesh mesh, ref MaterialRow material)
@@ -910,6 +1007,8 @@ namespace CodeWalker.Rendering
             }
             materials.Set(mesh.Slot, default);
             constants.Set(mesh.Slot, default);
+            CountTranslucent(mesh.Bounds, -1);
+            bounds.Set(mesh.Slot, default);
             meshes.Remove(mesh.Slot, default);
         }
 
@@ -1002,6 +1101,7 @@ namespace CodeWalker.Rendering
             entityDraws.Upload(context);
             meshes.Upload(context);
             constants.Upload(context);
+            bounds.Upload(context);
         }
 
         /// <summary>
@@ -1233,6 +1333,7 @@ namespace CodeWalker.Rendering
             comparison?.Dispose();
             entityDraws.Dispose();
             constants.Dispose();
+            bounds.Dispose();
             drawCommands?.Dispose();
             entities.Dispose();
             items.Dispose();

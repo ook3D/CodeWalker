@@ -1013,17 +1013,18 @@ namespace CodeWalker.Rendering.Direct3D12
             return table;
         }
 
-        private readonly Dictionary<(IndirectShader, IndirectShader, PipelineKey), D12.ID3D12PipelineState> materialPipelines = [];
+        private readonly Dictionary<(IndirectShader, IndirectShader?, PipelineKey), D12.ID3D12PipelineState> materialPipelines = [];
 
         /// <summary>For triangles in the material layout of <see cref="IndirectCommands"/>, with the targets and states that are bound.</summary>
+        /// <param name="pixelShader">Null if only the depth is written.</param>
         /// <exception cref="SharpGen.Runtime.SharpGenException">The driver refused the pipeline.</exception>
-        internal D12.ID3D12PipelineState GetMaterialPipeline(IndirectShader vertexShader, IndirectShader pixelShader, InputLayoutCore layout)
+        internal D12.ID3D12PipelineState GetMaterialPipeline(IndirectShader vertexShader, IndirectShader? pixelShader, InputLayoutCore layout)
         {
             var key = (vertexShader, pixelShader, GetPipelineKey(0, 0, layout, D12.PrimitiveTopologyType.Triangle, 0));
             if (!materialPipelines.TryGetValue(key, out var pipeline))
             {
-                var description = DescribePipeline(Device.Indirect.MaterialRoot, vertexShader.Bytecode, pixelShader.Bytecode, pixelShader.Outputs, layout, D12.PrimitiveTopologyType.Triangle, 0, out var state);
-                var name = PipelineCache.GetName([IndirectCommands.MaterialLayout, vertexShader.Key, pixelShader.Key, .. state]);
+                var description = DescribePipeline(Device.Indirect.MaterialRoot, vertexShader.Bytecode, pixelShader?.Bytecode, pixelShader?.Outputs ?? 0, layout, D12.PrimitiveTopologyType.Triangle, 0, out var state);
+                var name = PipelineCache.GetName([IndirectCommands.MaterialLayout, vertexShader.Key, pixelShader?.Key ?? "", .. state]);
                 pipeline = Device.Indirect.Get(name, library => library.LoadGraphicsPipeline(name, description), () => native.CreateGraphicsPipelineState(description));
                 materialPipelines.Add(key, pipeline);
             }

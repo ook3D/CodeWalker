@@ -573,6 +573,11 @@
     <FxCompile Include="GpuWorldPickCS.hlsl"><ShaderType>Compute</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
     <FxCompile Include="GpuWorldItemsCS.hlsl"><ShaderType>Compute</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
     <FxCompile Include="GpuWorldCommandsCS.hlsl"><ShaderType>Compute</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuWorldOccludersCS.hlsl"><ShaderType>Compute</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuWorldDepthCS.hlsl"><ShaderType>Compute</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuWorldDepthMSCS.hlsl"><ShaderType>Compute</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuWorldPyramidCS.hlsl"><ShaderType>Compute</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
+    <FxCompile Include="GpuWorldOcclusionCS.hlsl"><ShaderType>Compute</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
     <FxCompile Include="GpuWorldShadowCullCS.hlsl"><ShaderType>Compute</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
     <FxCompile Include="GpuWorldShadowRangeCS.hlsl"><ShaderType>Compute</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
     <FxCompile Include="GpuScanCS.hlsl"><ShaderType>Compute</ShaderType><ShaderModel>5.1</ShaderModel><EnableUnboundedDescriptorTables>true</EnableUnboundedDescriptorTables></FxCompile>
@@ -876,6 +881,8 @@
     <None Include="GpuCommands.hlsli" />
     <None Include="GpuView.hlsli" />
     <None Include="GpuWorld.hlsli" />
+    <None Include="GpuOcclusion.hlsli" />
+    <None Include="GpuWorldDepth.hlsli" />
     <None Include="GpuShadowCull.hlsli" />
     <None Include="GpuShadowBounds.hlsli" />
     <None Include="GpuScan.hlsli" />

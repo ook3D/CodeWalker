@@ -81,9 +81,10 @@ internal sealed class WorldRig : IDisposable
     private readonly List<IDisposable> owned = [];
     private readonly int samples;
     private uint instances;
+    private Texture2D depth = null!;
 
-    public readonly int Width;
-    public readonly int Height;
+    public int Width { get; private set; }
+    public int Height { get; private set; }
     public readonly ShaderManager Shaders;
     public readonly Camera Camera = new(10, 0.005f, 1.0f);
     public readonly List<string> Failures = [];
@@ -103,11 +104,7 @@ internal sealed class WorldRig : IDisposable
         {
             typeof(DXManager).GetProperty(nameof(DXManager.multisamplecount))!.SetValue(manager, 1);
         }
-        var dimension = samples > 1 ? RenderTargetViewDimension.Texture2DMultisampled : RenderTargetViewDimension.Texture2D;
-        var picture = Own(new Texture2D(test.Device, Describe(Format.R8G8B8A8_Typeless, BindFlags.RenderTarget | BindFlags.ShaderResource)));
-        var depth = Own(new Texture2D(test.Device, Describe(Format.R32G8X24_Typeless, BindFlags.DepthStencil | BindFlags.ShaderResource)));
-        manager.PushExportTargets(picture, Own(new RenderTargetView(test.Device, picture, new RenderTargetViewDescription { Format = Format.R8G8B8A8_UNorm, Dimension = dimension })), depth,
-            Own(new DepthStencilView(test.Device, depth, new DepthStencilViewDescription { Format = Format.D32_Float_S8X24_UInt, Dimension = samples > 1 ? DepthStencilViewDimension.Texture2DMultisampled : DepthStencilViewDimension.Texture2D })), width, height);
+        CreateTargets();
 
         Shaders = new ShaderManager(test.Device, manager)
         {
@@ -145,6 +142,35 @@ internal sealed class WorldRig : IDisposable
         };
         Camera.OnWindowResize(width, height);
         Look(Vector3.Zero);
+    }
+
+    private void CreateTargets()
+    {
+        var dimension = samples > 1 ? RenderTargetViewDimension.Texture2DMultisampled : RenderTargetViewDimension.Texture2D;
+        var picture = Own(new Texture2D(test.Device, Describe(Format.R8G8B8A8_Typeless, BindFlags.RenderTarget | BindFlags.ShaderResource)));
+        depth = Own(new Texture2D(test.Device, Describe(Format.R32G8X24_Typeless, BindFlags.DepthStencil | BindFlags.ShaderResource)));
+        manager.PushExportTargets(picture, Own(new RenderTargetView(test.Device, picture, new RenderTargetViewDescription { Format = Format.R8G8B8A8_UNorm, Dimension = dimension })), depth,
+            Own(new DepthStencilView(test.Device, depth, new DepthStencilViewDescription { Format = Format.D32_Float_S8X24_UInt, Dimension = samples > 1 ? DepthStencilViewDimension.Texture2DMultisampled : DepthStencilViewDimension.Texture2D })), Width, Height);
+    }
+
+    /// <summary>As if somebody had dragged the edge of the window.</summary>
+    public void Resize(int width, int height)
+    {
+        manager.PopExportTargets();
+        FreeTargets();
+        (Width, Height) = (width, height);
+        CreateTargets();
+        Shaders.OnWindowResize(width, height);
+        Camera.OnWindowResize(width, height);
+    }
+
+    private void FreeTargets()
+    {
+        foreach (var item in owned)
+        {
+            item.Dispose();
+        }
+        owned.Clear();
     }
 
     private Texture2DDescription Describe(Format format, BindFlags bind) => new()
@@ -243,7 +269,7 @@ internal sealed class WorldRig : IDisposable
         else
         {
             var colour = Shaders.HDR != null
-                ? ((GpuTexture)typeof(PostProcessor).GetField("Primary", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(Shaders.HDR)!).SRV!
+                ? Primary!.SRV!
                 : new ShaderResourceView(test.Device, manager.backbuffer!, new ShaderResourceViewDescription
                 {
                     Format = Format.R8G8B8A8_UNorm,
@@ -256,7 +282,69 @@ internal sealed class WorldRig : IDisposable
             }
             sources.Add(colour);
         }
+        var result = Read(sources);
+        foreach (var item in views)
+        {
+            item.Dispose();
+        }
+        return result;
+    }
 
+    /// <summary>All samples of the depth buffer that the world was drawn to.</summary>
+    public Picture ReadDepth()
+    {
+        if ((Shaders.DefScene?.GBuffers?.DepthSRV ?? Primary?.DepthSRV) is { } known)
+        {
+            return Read([known]);
+        }
+        using var view = new ShaderResourceView(test.Device, depth, new ShaderResourceViewDescription
+        {
+            Format = Format.R32_Float_X8X24_Typeless,
+            Dimension = samples > 1 ? ShaderResourceViewDimension.Texture2DMultisampled : ShaderResourceViewDimension.Texture2D,
+            Texture2D = { MipLevels = 1 },
+        });
+        return Read([view]);
+    }
+
+    /// <summary>The same for the depth of what others were hidden behind.</summary>
+    public Picture ReadOcclusionDepth()
+    {
+        using var view = new ShaderResourceView(test.Device, Shaders.GpuScene!.World!.OcclusionDepth!, new ShaderResourceViewDescription
+        {
+            Format = Format.R32_Float,
+            Dimension = samples > 1 ? ShaderResourceViewDimension.Texture2DMultisampled : ShaderResourceViewDimension.Texture2D,
+            Texture2D = { MipLevels = 1 },
+        });
+        return Read([view]);
+    }
+
+    private GpuTexture? Primary => Shaders.HDR == null ? null
+        : (GpuTexture?)typeof(PostProcessor).GetField("Primary", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(Shaders.HDR);
+
+    private const string Pixels = """
+        Texture2D<float4> t : register(t0);
+        float4 main(float4 position : SV_Position) : SV_Target
+        {
+            uint2 size;
+            t.GetDimensions(size.x, size.y);
+            uint2 p = position.xy;
+            return t.Load(int3(p.x % size.x, p.y % size.y, 0));
+        }
+        """;
+    private const string Samples = """
+        Texture2DMS<float4> t : register(t0);
+        float4 main(float4 position : SV_Position) : SV_Target
+        {
+            uint2 size;
+            uint samples;
+            t.GetDimensions(size.x, size.y, samples);
+            uint2 p = position.xy;
+            return t.Load(int2(p.x % size.x, p.y % size.y), p.x / size.x);
+        }
+        """;
+
+    private Picture Read(IReadOnlyList<ShaderResourceView> sources)
+    {
         var context = test.Context;
         context.ClearState();
         var description = Describe(Format.R32G32B32A32_Float, BindFlags.RenderTarget);
@@ -266,23 +354,7 @@ internal sealed class WorldRig : IDisposable
         using var target = new Texture2D(test.Device, description);
         using var view = new RenderTargetView(test.Device, target);
         using var vertices = new VertexShader(test.Device, SceneShaders.Compile(Vertices, "vs_5_0"));
-        using var pixels = new PixelShader(test.Device, SceneShaders.Compile(
-            sources[0].Description.Dimension == ShaderResourceViewDimension.Texture2DMultisampled
-            ? $$"""
-            Texture2DMS<float4> t : register(t0);
-            float4 main(float4 position : SV_Position) : SV_Target
-            {
-                uint2 p = position.xy;
-                return t.Load(int2(p.x % {{Width}}, p.y % {{Height}}), p.x / {{Width}});
-            }
-            """ : $$"""
-            Texture2D<float4> t : register(t0);
-            float4 main(float4 position : SV_Position) : SV_Target
-            {
-                uint2 p = position.xy;
-                return t.Load(int3(p.x % {{Width}}, p.y % {{Height}}, 0));
-            }
-            """, "ps_5_0"));
+        using var pixels = new PixelShader(test.Device, SceneShaders.Compile(sources[0].Description.Dimension == ShaderResourceViewDimension.Texture2DMultisampled ? Samples : Pixels, "ps_5_0"));
         context.OutputMerger.SetRenderTargets(view);
         context.InputAssembler.PrimitiveTopology = PrimitiveTopology.TriangleList;
         context.VertexShader.Set(vertices);
@@ -295,10 +367,6 @@ internal sealed class WorldRig : IDisposable
         }
         var result = MemoryMarshal.Cast<System.Numerics.Vector4, Vector4>(TestScene.Read(context, target)).ToArray();
         context.ClearState();
-        foreach (var item in views)
-        {
-            item.Dispose();
-        }
         return new Picture(description.Width, Height, sources.Count - 1, result);
     }
 
@@ -306,9 +374,6 @@ internal sealed class WorldRig : IDisposable
     {
         Shaders.Dispose();
         manager.PopExportTargets();
-        foreach (var item in owned)
-        {
-            item.Dispose();
-        }
+        FreeTargets();
     }
 }

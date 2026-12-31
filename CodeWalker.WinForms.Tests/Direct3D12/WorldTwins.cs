@@ -93,28 +93,41 @@ internal sealed class WorldTwins : IDisposable
     /// <summary>Looks up all models, so that it does not matter who knew when that something is needed.</summary>
     public void FindAll()
     {
-        Both(side =>
-        {
-            foreach (var archetype in side.Archetypes)
-            {
-                Find.Invoke(side.Renderer, [archetype]);
-            }
-            AddBatches.Invoke(side.Renderer, []);
-        });
+        Both(FindAll);
     }
 
+    public static void FindAll(Twin side)
+    {
+        foreach (var archetype in side.Archetypes)
+        {
+            Find.Invoke(side.Renderer, [archetype]);
+        }
+        AddBatches.Invoke(side.Renderer, []);
+    }
+
+    /// <summary>The GPU also draws what is hidden behind other things, so that all it has picked can be compared.</summary>
+    public bool DrawsHidden;
+    /// <summary>Meshes that were left out because something is in front of them.</summary>
+    public int Hidden;
+
     /// <summary>Draws a frame of both and compares what is in there.</summary>
-    /// <returns>The meshes of each batch.</returns>
+    /// <returns>The meshes of each batch, with those that are hidden.</returns>
     /// <param name="ordered">The batches have to be in the same order, for which their models have to be known since the same frame.</param>
     public List<DrawnBatch> Compare(string what, bool pictures = true, bool ordered = true)
     {
+        if (New.Rig.Choice is { } known)
+        {
+            known.DrawsHidden = DrawsHidden;
+        }
         var picture = New.Rig.Draw();
         Assert.Empty(New.Rig.World.Failures);
         Assert.True(New.Renderer.PickedOnGpu, $"{what} The CPU has picked. The tree is irregular: {New.Rig.Choice?.Tree.IsIrregular}.");
-        var result = CompareMeshes(what);
+        drawnByGpu = GetFromGpu();
+        hidden = (int)test.Read<uint>(New.Rig.Choice!.Results!, 3)[2];
+        CheckCounts(what);
         this.ordered = ordered;
         ComparePictures(what, picture, pictures);
-        return result;
+        return drawnByCpu;
     }
 
     /// <summary>The same if the CPU has to pick in both.</summary>
@@ -129,14 +142,9 @@ internal sealed class WorldTwins : IDisposable
 
     private bool ordered = true;
 
-    private List<DrawnBatch> CompareMeshes(string what)
-    {
-        var actual = GetFromGpu();
-        CheckCounts(what);
-        drawnByGpu = actual;
-        return actual;
-    }
     private List<DrawnBatch> drawnByGpu = [];
+    private List<DrawnBatch> drawnByCpu = [];
+    private int hidden;
 
     /// <summary>What the CPU remembers about the pages and batches is what it would find if it looked again.</summary>
     private void CheckCounts(string what)
@@ -193,7 +201,10 @@ internal sealed class WorldTwins : IDisposable
         var expected = Old.Rig.Draw();
         if (New.Renderer.PickedOnGpu)
         {
-            AssertSame(Sort(GetFromCpu()), Sort(drawnByGpu), what);
+            drawnByCpu = GetFromCpu();
+            Assert.True(hidden == 0 || !New.Rig.Choice!.DrawsHidden, what);
+            AssertSame(hidden == 0 ? Sort(drawnByCpu) : WithoutHidden(what), Sort(drawnByGpu), what);
+            Hidden += hidden;
         }
         Assert.Equal(Old.Renderer.VisibleMlos.Select(mlo => Old.Entities.IndexOf(mlo)), New.Renderer.VisibleMlos.Select(mlo => New.Entities.IndexOf(mlo)));
         var lights = GetLights(Old);
@@ -208,6 +219,17 @@ internal sealed class WorldTwins : IDisposable
                 CompareShadows(shadows, Old.Rig.World.ReadShadows(), what);
             }
         }
+    }
+
+    /// <summary>What the CPU draws without the meshes that the GPU does not. There have to be as many of these as it says.</summary>
+    private List<DrawnBatch> WithoutHidden(string what)
+    {
+        var drawn = drawnByGpu.ToDictionary(batch => (batch.Bucket, batch.Shader), batch => batch.Meshes.ToHashSet());
+        var result = Sort(drawnByCpu).Select(batch => batch with { Meshes = [.. batch.Meshes.Where(mesh => drawn.GetValueOrDefault((batch.Bucket, batch.Shader))?.Contains(mesh) == true)] })
+            .Where(batch => batch.Meshes.Length > 0).ToList();
+        var missing = drawnByCpu.Sum(batch => batch.Meshes.Length) - result.Sum(batch => batch.Meshes.Length);
+        Assert.True(missing == hidden, $"{what} {missing} meshes are missing, and {hidden} are said to be hidden.");
+        return result;
     }
 
     private List<DrawnBatch> Sort(List<DrawnBatch> batches)

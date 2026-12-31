@@ -178,13 +178,14 @@ public sealed class GpuChoiceTests(ITestOutputHelper output)
         {
             var random = new Random(seed);
             using var twins = CreateWorld(test, random);
+            twins.DrawsHidden = seed % 2 == 0;
             for (var i = 0; i < 25; i++)
             {
                 twins.Look(NextPosition(random, 250), random.NextFloat(-3, 3), random.NextFloat(-0.4f, 0.4f));
                 twins.FindAll();
                 meshes += twins.Compare($"World {seed}, view {i}.", i % 5 == 0).Sum(batch => batch.Meshes.Length);
             }
-            output.WriteLine($"Shadows differ by {twins.ShadowDifference}.");
+            output.WriteLine($"Shadows differ by {twins.ShadowDifference}. {twins.Hidden} were hidden.");
         }
         output.WriteLine($"{meshes} meshes");
         Assert.True(meshes > 6000, $"{meshes}");
@@ -199,6 +200,7 @@ public sealed class GpuChoiceTests(ITestOutputHelper output)
         using var test = new TestDevice(adapter);
         var random = new Random(8);
         using var twins = CreateWorld(test, random);
+        twins.DrawsHidden = true; // or they could be missing for another reason
         var hidden = 0;
         for (var i = 0; i < 8; i++)
         {
@@ -587,6 +589,7 @@ public sealed class GpuChoiceTests(ITestOutputHelper output)
         });
         twins.Look(Vector3.Zero);
         twins.FindAll();
+        twins.DrawsHidden = true;
         void Check(string what, int expected)
         {
             for (var i = 0; i < 4; i++) // the GPU says later if it had no room
@@ -658,6 +661,7 @@ public sealed class GpuChoiceTests(ITestOutputHelper output)
         {
             var random = new Random(seed * 100);
             using var twins = CreateWorld(test, random);
+            twins.DrawsHidden = seed % 2 == 0;
             twins.Both(random, (side, same) =>
             {
                 foreach (var model in side.Models.Where(_ => same.Next(4) == 0))

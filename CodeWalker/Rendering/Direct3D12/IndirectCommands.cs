@@ -89,7 +89,8 @@ namespace CodeWalker.Rendering.Direct3D12
             if (binding.Type == ShaderInputType.Texture)
             {
                 return binding.Space == IndirectCommands.TextureSpace && binding.BindPoint == 0 && binding.BindCount == 0
-                    && binding.Dimension == Vortice.Direct3D.ShaderResourceViewDimension.Texture2D;
+                    && (binding.Dimension == Vortice.Direct3D.ShaderResourceViewDimension.Texture2D
+                        || (kind == ShaderKind.Compute && binding.Dimension == Vortice.Direct3D.ShaderResourceViewDimension.Texture2DMultisampled));
             }
             if (binding.Space != 0 || binding.BindCount != 1)
             {
@@ -131,6 +132,8 @@ namespace CodeWalker.Rendering.Direct3D12
         public const uint PassConstant = 2;
         public const uint FirstResource = 3;
         public const uint FirstUnordered = FirstResource + Resources;
+        /// <summary>For compute shaders.</summary>
+        public const uint ComputeTextures = FirstUnordered + Unordered;
         /// <summary>For draws.</summary>
         public const uint TextureTable = FirstResource + DrawResources + DrawUnordered;
         private const uint DrawUnordered = 4;
@@ -140,7 +143,7 @@ namespace CodeWalker.Rendering.Direct3D12
         public const int DispatchStride = 12;
 
         /// <summary>Parts of the pipeline names on disk. Raise them when the root signature changes.</summary>
-        private const string ComputeLayout = "Compute 1";
+        private const string ComputeLayout = "Compute 2";
         private const string DrawLayout = "Indirect 1";
 
         // root parameters of the material layout, first those that commands change
@@ -248,8 +251,10 @@ namespace CodeWalker.Rendering.Direct3D12
 
         private D12.ID3D12RootSignature CreateComputeRoot()
         {
-            var parameters = new D12.RootParameter1[FirstUnordered + Unordered];
+            var parameters = new D12.RootParameter1[ComputeTextures + 1];
             FillTables(parameters, Resources, Unordered);
+            parameters[ComputeTextures] = new D12.RootParameter1(new D12.RootDescriptorTable1(new D12.DescriptorRange1(D12.DescriptorRangeType.ShaderResourceView, uint.MaxValue, 0, TextureSpace, 0,
+                D12.DescriptorRangeFlags.DescriptorsVolatile | D12.DescriptorRangeFlags.DataVolatile)), D12.ShaderVisibility.All);
             return native.CreateRootSignature(new D12.RootSignatureDescription1(D12.RootSignatureFlags.None, parameters, []));
         }
 

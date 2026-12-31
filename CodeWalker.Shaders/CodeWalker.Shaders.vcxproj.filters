@@ -159,6 +159,11 @@
     <FxCompile Include="GpuWorldPickCS.hlsl"><Filter>GPU scene</Filter></FxCompile>
     <FxCompile Include="GpuWorldItemsCS.hlsl"><Filter>GPU scene</Filter></FxCompile>
     <FxCompile Include="GpuWorldCommandsCS.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuWorldOccludersCS.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuWorldDepthCS.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuWorldDepthMSCS.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuWorldPyramidCS.hlsl"><Filter>GPU scene</Filter></FxCompile>
+    <FxCompile Include="GpuWorldOcclusionCS.hlsl"><Filter>GPU scene</Filter></FxCompile>
     <FxCompile Include="GpuWorldShadowCullCS.hlsl"><Filter>GPU scene</Filter></FxCompile>
     <FxCompile Include="GpuWorldShadowRangeCS.hlsl"><Filter>GPU scene</Filter></FxCompile>
     <FxCompile Include="GpuScanCS.hlsl"><Filter>GPU scene</Filter></FxCompile>
@@ -337,6 +342,8 @@
     <None Include="GpuCommands.hlsli"><Filter>GPU scene</Filter></None>
     <None Include="GpuView.hlsli"><Filter>GPU scene</Filter></None>
     <None Include="GpuWorld.hlsli"><Filter>GPU scene</Filter></None>
+    <None Include="GpuOcclusion.hlsli"><Filter>GPU scene</Filter></None>
+    <None Include="GpuWorldDepth.hlsli"><Filter>GPU scene</Filter></None>
     <None Include="GpuShadowCull.hlsli"><Filter>GPU scene</Filter></None>
     <None Include="GpuShadowBounds.hlsli"><Filter>GPU scene</Filter></None>
     <None Include="GpuScan.hlsli"><Filter>GPU scene</Filter></None>

@@ -384,8 +384,10 @@ internal static class TestModels
     }
 
     /// <summary>An uneven box, one unit in each direction, whose sides show the whole texture.</summary>
+    /// <param name="solid">Seen from the outside, or else only its inner sides are visible.</param>
+    /// <param name="offset">From the origin of the mesh to the middle of the box.</param>
     public static RenderableGeometry Box(Device device, VertexType type = VertexType.Default, VertexDeclarationTypes fields = VertexDeclarationTypes.GTAV1, uint shader = 0, byte bucket = 0,
-        RenderableTexture? texture = null, float size = 1, uint bones = 0)
+        RenderableTexture? texture = null, float size = 1, uint bones = 0, bool solid = false, Vector3 offset = default)
     {
         var layout = VertexTypeGTAV.GetLayout(type, fields);
         var stride = layout.Max(element => element.AlignedByteOffset + element.Format switch
@@ -413,7 +415,7 @@ internal static class TestModels
                     switch (element.SemanticName)
                     {
                         case "POSITION":
-                            MemoryMarshal.Write(at, corners[sides[side][i]] * size);
+                            MemoryMarshal.Write(at, corners[sides[side][i]] * size + offset);
                             break;
                         case "NORMAL":
                         case "TANGENT":
@@ -453,7 +455,7 @@ internal static class TestModels
                     }
                 }
             }
-            foreach (var i in new[] { 0, 1, 2, 0, 2, 3 })
+            foreach (var i in solid ? new[] { 0, 2, 1, 0, 3, 2 } : [0, 1, 2, 0, 2, 3])
             {
                 indices.Add((ushort)(side * 4 + i));
             }
@@ -481,6 +483,7 @@ internal static class TestModels
         geometry.VertexBuffer = Buffer.Create(device, BindFlags.VertexBuffer, vertices);
         geometry.IndexBuffer = Buffer.Create(device, BindFlags.IndexBuffer, indices);
         geometry.VBBinding = new VertexBufferBinding(geometry.VertexBuffer, geometry.VertexStride, 0);
+        geometry.Bounds = VertexBounds.Get(vertices, geometry.VertexStride, indices, geometry.VertexType is VertexType.PNCH2 or VertexType.PCCH2H4);
     }
 
     public static void SetTexture(RenderableGeometry geometry, RenderableTexture? texture)
@@ -535,13 +538,14 @@ internal static class TestModels
     /// <summary>A texture with holes in it, which are elsewhere for each seed.</summary>
     /// <param name="grey">False for noise in all four channels.</param>
     /// <param name="levels">Each has noise of its own, so that a wrong one shows.</param>
-    public static unsafe RenderableTexture Texture(Device device, int seed, bool grey = true, int size = 16, int levels = 1)
+    /// <param name="solid">Without the holes, and known for that.</param>
+    public static unsafe RenderableTexture Texture(Device device, int seed, bool grey = true, int size = 16, int levels = 1, bool solid = false)
     {
         var random = new Random(seed);
         var pixels = new uint[size * size * 2];
         for (var i = 0; i < pixels.Length; i++)
         {
-            pixels[i] = grey ? (uint)random.Next(256) << 24 | 0x808080 : (uint)random.NextInt64(1L << 32);
+            pixels[i] = (grey ? (uint)random.Next(256) << 24 | 0x808080 : (uint)random.NextInt64(1L << 32)) | (solid ? 0xFF000000 : 0);
         }
         fixed (uint* data = pixels)
         {
@@ -556,7 +560,7 @@ internal static class TestModels
                 SampleDescription = new SampleDescription(1, 0),
                 BindFlags = BindFlags.ShaderResource,
             }, [.. Enumerable.Range(0, levels).Select(level => new DataBox(first + (level == 0 ? 0 : size * size * 4 + level * 64), (size >> level) * 4, (size >> level) * (size >> level) * 4))]);
-            var result = new RenderableTexture { Texture2D = texture, ShaderResourceView = new ShaderResourceView(device, texture), IsLoaded = true };
+            var result = new RenderableTexture { Texture2D = texture, IsSolid = solid, ShaderResourceView = new ShaderResourceView(device, texture), IsLoaded = true };
             result.Init(new Texture { Width = (ushort)size, Height = (ushort)size, Levels = 1 });
             return result;
         }

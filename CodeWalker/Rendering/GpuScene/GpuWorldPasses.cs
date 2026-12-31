@@ -17,6 +17,7 @@ namespace CodeWalker.Rendering
         Begin,
         Lists,
         Choose,
+        Occlusion,
         Chosen,
         Shadows,
         Draw,
@@ -29,6 +30,8 @@ namespace CodeWalker.Rendering
         // as in GpuWorld.hlsli and GpuWorldResetCS.hlsl
         private const int ResultLost = 0;
         private const int ResultDraws = 1;
+        private const int ResultHidden = 2;
+        private const int ResultOccluders = 3;
         private const int ResultNeeded = 16;
         private const int ResultWords = MaximumArchetypes / 32;
         private const int ResultSoon = ResultNeeded + ResultWords;
@@ -93,8 +96,12 @@ namespace CodeWalker.Rendering
         public ReadOnlySpan<uint> Soon => result.AsSpan(ResultSoon, ResultWords);
         /// <summary>Changes when the two above do.</summary>
         public int NeedsVersion { get; private set; }
-        /// <summary>Meshes drawn, some frames ago.</summary>
+        /// <summary>Meshes drawn, some frames ago. Those that are hidden by others do not count.</summary>
         public int DrawnMeshes => (int)result[ResultDraws];
+        /// <summary>Meshes that would have been drawn at the same time if nothing were in front of them.</summary>
+        public int HiddenMeshes => (int)result[ResultHidden];
+        /// <summary>Meshes that were looked behind.</summary>
+        public int Occluders => (int)result[ResultOccluders];
 
         /// <summary>For tests: called before each step, and may throw.</summary>
         internal Action<WorldStep>? AtStep;
@@ -108,7 +115,7 @@ namespace CodeWalker.Rendering
         internal IReadOnlyList<ListRow> Lists => lists;
 
         public long MemoryUse => nodes.MemoryUse + pages.MemoryUse + archetypes.MemoryUse + parts.MemoryUse + sorter.MemoryUse + SizeOf(state) + SizeOf(firstChildren) + SizeOf(listCounts)
-            + SizeOf(listStarts) + SizeOf(results) + SizeOf(pageCounts) + SizeOf(items) + SizeOf(keys) + SizeOf(spareKeys) + SizeOf(commands) + SizeOf(bounds);
+            + SizeOf(listStarts) + SizeOf(results) + SizeOf(pageCounts) + SizeOf(items) + SizeOf(keys) + SizeOf(spareKeys) + SizeOf(commands) + SizeOf(bounds) + OcclusionMemory;
 
         private static long SizeOf(Buffer? buffer)
         {
@@ -337,9 +344,11 @@ namespace CodeWalker.Rendering
         // ---- what the GPU does ----
 
         /// <summary>Lets the GPU pick what is drawn and write the commands for that.</summary>
-        public void Choose(DeviceContext context)
+        /// <param name="view">From where hidden meshes are left out, or null if all are drawn.</param>
+        public void Choose(DeviceContext context, in OcclusionView? view = null)
         {
             AtStep?.Invoke(WorldStep.Choose);
+            var occludes = view != null && BeginOcclusion(context, view.Value);
             try
             {
                 compute.Begin(context);
@@ -379,7 +388,8 @@ namespace CodeWalker.Rendering
                 frame.Materials = scene.MaterialConstants.Buffer.BufferCore.Address;
                 frame.MaterialSize = Unsafe.SizeOf<MaterialConstants>();
                 frame.MeshCount = scene.Meshes.Count;
-                compute.SetFrame(Write<WorldFrameRow>(context, new ReadOnlySpan<WorldFrameRow>(in frame)));
+                var frameAddress = Write<WorldFrameRow>(context, new ReadOnlySpan<WorldFrameRow>(in frame));
+                compute.SetFrame(frameAddress);
 
                 Buffer?[] tables = [scene.Entities.Buffer, scene.EntityDraws.Buffer, nodes.Buffer, archetypes.Buffer, pages.Buffer];
                 compute.SetResource(5, pageList);
@@ -398,6 +408,12 @@ namespace CodeWalker.Rendering
                 compute.Run(itemShader, framePages.Count + 1, 0, 0, 0, tables, written);
                 sorter.Sum(pageCounts!, framePages.Count + 1);
                 compute.Run(itemShader, framePages.Count + 1, 1, 0, 0, tables, written);
+                if (occludes && lists.Count > 0)
+                {
+                    AtStep?.Invoke(WorldStep.Occlusion);
+                    HideOccluded(context, view!.Value);
+                    compute.SetFrame(frameAddress);
+                }
                 if (lists.Count > 0)
                 {
                     sorter.Sum(listStarts!, lists.Count);
@@ -514,6 +530,7 @@ namespace CodeWalker.Rendering
         {
             sorter.Dispose();
             readback.Dispose();
+            DisposeOcclusion();
             foreach (var buffer in new[] { state, firstChildren, listCounts, listStarts, results, pageCounts, items, keys, spareKeys, commands, bounds })
             {
                 buffer?.Dispose();
